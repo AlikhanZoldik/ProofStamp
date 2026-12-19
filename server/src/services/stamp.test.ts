@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
-import { createStamper, extractBroadcastTxid } from "./stamp.js";
+import { createStamper, extractBroadcastTxid, walletFundsError } from "./stamp.js";
 import type { ZotsRunResult, ZotsRunner } from "./zotsRunner.js";
 
 const HASH = "c".repeat(64);
@@ -135,6 +135,62 @@ describe("extractBroadcastTxid (synthetic output)", () => {
   });
 });
 
+// SYNTHETIC stderr, shaped after zots-zcash wallet.rs `create_timestamp_tx` (the anyhow
+// message) and anyhow's `Error: <message>` from `main`, with a tracing WARN line before it.
+// Not captured from a real run: the test wallet holds no transparent funds.
+const TRANSPARENT_STDERR = [
+  "\u001b[33m WARN\u001b[0m zots_zcash::wallet: Insufficient shielded funds for timestamp transaction",
+  "Error: Your funds are in the transparent pool.",
+  "Shield them first using Zingo or zcashd, then try again.",
+  "",
+].join("\r\n");
+const INSUFFICIENT_STDERR = "Error: Insufficient funds. Run 'zots wallet address' and fund your wallet.\n";
+const BEFORE_BROADCAST = "\nTimestamping Hash\n  → Syncing wallet...\n";
+
+describe("walletFundsError (synthetic output)", () => {
+  it("recognizes the transparent-pool and insufficient-funds errors", () => {
+    expect(walletFundsError(TRANSPARENT_STDERR)?.code).toBe("funds_not_shielded");
+    expect(walletFundsError(INSUFFICIENT_STDERR)?.code).toBe("insufficient_funds");
+  });
+
+  it("returns null for other, altered, duplicated or unclean errors", () => {
+    expect(walletFundsError("Error: Failed to fetch transaction: Status { code: Unavailable }\n")).toBeNull();
+    expect(walletFundsError("Error: Your funds are in the transparent pool. Or not.\n")).toBeNull();
+    expect(walletFundsError("Your funds are in the transparent pool.\n")).toBeNull();
+    expect(walletFundsError(TRANSPARENT_STDERR + INSUFFICIENT_STDERR)).toBeNull();
+    expect(walletFundsError(TRANSPARENT_STDERR + "\u0007")).toBeNull();
+    expect(walletFundsError("")).toBeNull();
+  });
+});
+
+describe("createStamper when the wallet cannot pay", () => {
+  it("explains transparent funds, without CLI output and without a txid", async () => {
+    const fake = fakeStamp(null, { exitCode: 1, stdout: BEFORE_BROADCAST, stderr: TRANSPARENT_STDERR });
+    const result = await createStamper(config, fake.run)(HASH);
+    expect(result).toMatchObject({ ok: false, code: "funds_not_shielded" });
+    expect(result).not.toHaveProperty("txid");
+    if (result.ok) return;
+    expect(result.error).toContain("No transaction was sent");
+    expect(result.error).toContain("shielded");
+    expect(result.error).not.toContain("Zingo");
+    expect(result.error).not.toContain("WARN");
+  });
+
+  it("explains insufficient funds", async () => {
+    const fake = fakeStamp(null, { exitCode: 1, stdout: BEFORE_BROADCAST, stderr: INSUFFICIENT_STDERR });
+    expect(await createStamper(config, fake.run)(HASH)).toMatchObject({ ok: false, code: "insufficient_funds" });
+  });
+
+  it("stays a generic failure for another exit code, a timeout or truncation", async () => {
+    for (const over of [{ exitCode: 2 }, { exitCode: null, timedOut: true }, { exitCode: 1, truncated: true }]) {
+      const fake = fakeStamp(null, { stdout: BEFORE_BROADCAST, stderr: TRANSPARENT_STDERR, ...over });
+      const result = await createStamper(config, fake.run)(HASH);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(["zots_failed", "timeout"]).toContain(result.code);
+    }
+  });
+});
+
 describe("createStamper when zots stops after broadcasting", () => {
   it("keeps the txid when the server's timeout kills zots", async () => {
     const fake = fakeStamp(null, { exitCode: null, timedOut: true, stdout: STDOUT_AFTER_BROADCAST });
@@ -161,6 +217,11 @@ describe("createStamper when zots stops after broadcasting", () => {
     const result = await createStamper(config, fake.run)(HASH);
     expect(result).toMatchObject({ ok: false, code: "zots_failed" });
     expect(result).not.toHaveProperty("txid");
+  });
+
+  it("still keeps the txid when stderr also names a funds error", async () => {
+    const fake = fakeStamp(null, { exitCode: 1, stdout: STDOUT_AFTER_BROADCAST, stderr: TRANSPARENT_STDERR });
+    expect(await createStamper(config, fake.run)(HASH)).toMatchObject({ ok: false, code: "zots_failed", txid: TXID });
   });
 
   it("warns that a timeout before any TXID line may still have sent something", async () => {

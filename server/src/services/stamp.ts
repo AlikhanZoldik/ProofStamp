@@ -66,6 +66,43 @@ export function extractBroadcastTxid(stdout: string): string | null {
   return found.size === 1 ? [...found][0]! : null;
 }
 
+/**
+ * The two errors zots returns, before building any transaction, when the
+ * wallet cannot pay for a stamp (zots-zcash wallet.rs `create_timestamp_tx`).
+ * They propagate to `main`, so stderr carries `Error: <first line of the
+ * message>` and the exit code is 1. Matched as exact lines; anything else stays
+ * a generic failure.
+ */
+const WALLET_FUNDS_ERRORS: { line: string; code: StampErrorCode; error: string }[] = [
+  {
+    line: "Error: Your funds are in the transparent pool.",
+    code: "funds_not_shielded",
+    error:
+      "No transaction was sent. The issuer wallet holds its ZEC in the transparent pool, and zots can stamp only from shielded funds " +
+      "(Orchard, Sapling or Ironwood). The server operator needs to move the funds to a shielded pool: shield them with a wallet that " +
+      "can (this zots version cannot), or send shielded ZEC to the wallet's unified address.",
+  },
+  {
+    line: "Error: Insufficient funds. Run 'zots wallet address' and fund your wallet.",
+    code: "insufficient_funds",
+    error:
+      "No transaction was sent. The issuer wallet has less than the 20000 zatoshis of shielded funds a stamp needs. " +
+      "The server operator needs to send shielded ZEC to the wallet's unified address.",
+  },
+];
+
+/** A wallet-funds error from zots stderr, or null. Requires exactly one `Error:` line, equal to a known one. */
+export function walletFundsError(stderr: string): (typeof WALLET_FUNDS_ERRORS)[number] | null {
+  const text = cleanOutput(stderr);
+  if (text === null) return null;
+  const errors = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("Error:"));
+  if (errors.length !== 1) return null;
+  return WALLET_FUNDS_ERRORS.find((known) => known.line === errors[0]) ?? null;
+}
+
 const INCOMPLETE_ADVICE =
   " A transaction was probably broadcast, but there is no receipt for it. Do not stamp the same file again straight away: look the transaction up first.";
 
@@ -79,6 +116,10 @@ function failedRun(result: ZotsRunResult): StampResult {
         ? "zots was stopped because it printed more output than the server allows, after it had sent the transaction."
         : "zots stopped with an error after it sent the transaction, before it wrote a confirmed receipt.";
     return { ok: false, code, txid, error: what + INCOMPLETE_ADVICE };
+  }
+  if (result.exitCode === 1 && !result.timedOut && !result.truncated && !result.spawnFailed) {
+    const funds = walletFundsError(result.stderr);
+    if (funds) return { ok: false, code: funds.code, error: funds.error };
   }
   const why = describeFailure(result);
   const hint = result.spawnFailed

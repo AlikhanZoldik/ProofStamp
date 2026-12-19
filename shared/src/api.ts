@@ -44,6 +44,10 @@ export type StampErrorCode =
   | "zots_failed"
   /** zots exited normally but the proof file was missing or failed validation. */
   | "bad_proof"
+  /** Nothing was sent: the issuer wallet's funds are transparent, and zots stamps only from shielded funds. */
+  | "funds_not_shielded"
+  /** Nothing was sent: the issuer wallet has too little to pay for a stamp. */
+  | "insufficient_funds"
   /** Anything else on the server side. */
   | "server_error";
 
