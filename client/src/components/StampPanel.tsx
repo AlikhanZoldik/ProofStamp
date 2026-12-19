@@ -39,7 +39,13 @@ const WALLET_FUNDS_TITLES: Partial<Record<StampErrorCode, string>> = {
 
 type StepState = "done" | "current" | "upcoming";
 
-export function StampPanel({ health }: { health: HealthResponse | null }) {
+interface StampPanelProps {
+  health: HealthResponse | null;
+  /** Asks the server for its status again: a stamp changes the wallet's state. */
+  onWalletChanged?: () => void;
+}
+
+export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
   const [hashed, choose] = useHashedFiles();
   const [run, setRun] = useState<Run>({ phase: "idle" });
   const [now, setNow] = useState(Date.now());
@@ -54,6 +60,13 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
   const network = health?.network ?? "testnet";
   const count = hashed.state === "ready" ? hashed.entries.length : 0;
   const isBatch = count > 1;
+
+  // Once a stamp is accepted the server re-checks its wallet (and refuses new stamps until then),
+  // and again when the stamp ends. Refresh the status at both points so the button follows.
+  const phase = run.phase;
+  useEffect(() => {
+    if (phase !== "idle" && phase !== "starting") onWalletChanged?.();
+  }, [phase, onWalletChanged]);
 
   const jobId = run.phase === "waiting" ? run.jobId : null;
   const startedAt = run.phase === "waiting" ? run.startedAt : 0;

@@ -269,7 +269,7 @@ In demo mode a **fake zots inside the server** answers instead of the real binar
    npm run dev:client   # UI on http://localhost:5173 (proxies /api)
    ```
    or, for one port: `npm run build && npm start`.
-5. Wait for the wallet check. On start, and again after each stamp, the server runs `zots wallet balance`, which syncs the wallet first. Until that check passes, the stamp button stays disabled and shows why (still syncing, too little ZEC, or lightwalletd unreachable).
+5. Wait for the wallet check. On start the server runs `zots wallet balance`, which syncs the wallet first. Until that check passes, the stamp button stays disabled and shows why (still syncing, too little ZEC, or lightwalletd unreachable). The same check runs again behind every accepted stamp, so the server takes no further stamp until it knows the balance after the spend.
 6. In the UI: **Choose the document** → **Stamp on testnet** (about five minutes) → **Download the receipt**. Check it under **Check a receipt**.
 
 On-chain checking is **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`); while it is off, a check compares fingerprints and answers *"Not checked on-chain"*, never *Valid*. The parser has been confirmed against real output of the NU8-compatible zots 0.2.0, so set it to `true` when you run that build. See [why](#known-limitations-zots-and-nu8).

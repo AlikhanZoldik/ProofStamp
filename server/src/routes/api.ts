@@ -20,6 +20,8 @@ export interface ApiDeps {
   zotsVersion?: () => string | null;
   /** Last wallet check (see WalletProbe). Consulted only when zots is configured and not simulated. */
   wallet: () => WalletState;
+  /** A stamp was queued and will spend funds (the wallet probe re-checks behind it). */
+  onStampAccepted?: () => void;
 }
 
 function sendError(res: Response, status: number, error: ApiErrorCode, message: string, extra: Partial<ApiError> = {}) {
@@ -64,7 +66,7 @@ function walletBlocker(state: WalletState, network: string): StampBlocker | null
     case "checking":
       return {
         code: "wallet_checking",
-        message: "Checking the issuer wallet: zots is syncing it with the network. Stamping opens when the check finishes, usually within a few minutes of the server starting.",
+        message: "Checking the issuer wallet: zots is syncing it with the network. This runs when the server starts and after every stamp. Stamping opens again when the check finishes: a few minutes after start, or a few minutes after a stamp completes.",
       };
     case "low_balance":
       return {
@@ -131,6 +133,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (created.kind === "busy") {
       return sendError(res, 503, "busy", "Several stamps are already in progress on this server. Wait a few minutes and try again.");
     }
+    deps.onStampAccepted?.();
     logEvent("stamp", "queued", { job: created.job.jobId, files: batch ? batch.leaves.length : 1 });
     res.status(202).json({ jobId: created.job.jobId, status: created.job.status, ...(batch ? { batchSize: batch.leaves.length } : {}), ...mark });
   }

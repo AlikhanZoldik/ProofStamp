@@ -13,6 +13,7 @@ import type { StampResult, Stamper } from "./services/stamp.js";
 import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
 import { createStamper } from "./services/stamp.js";
 import { createVerifier, type Verifier } from "./services/verify.js";
+import { WalletProbe } from "./services/walletProbe.js";
 
 const HASH = "a".repeat(64);
 const OTHER = "b".repeat(64);
@@ -36,19 +37,32 @@ interface Setup {
   config?: AppConfig;
   zotsVersion?: () => string | null;
   wallet?: () => WalletState;
+  onStampAccepted?: () => void;
+  queue?: SerialQueue;
 }
 
-async function start({ env = {}, stamper, verifier, binFound = true, config: given, zotsVersion, wallet = () => "ready" }: Setup = {}) {
+async function start({
+  env = {},
+  stamper,
+  verifier,
+  binFound = true,
+  config: given,
+  zotsVersion,
+  wallet = () => "ready",
+  onStampAccepted,
+  queue = new SerialQueue(),
+}: Setup = {}) {
   const config: AppConfig = given ?? loadConfig({ ZOTS_BIN: BIN, ZOTS_SEED: SEED_PLACEHOLDER, ...env });
   const stamp = stamper ?? (async (): Promise<StampResult> => ({ ok: true, proof: confirmedProof as never }));
   const verify = verifier ?? vi.fn<Verifier>(async () => "valid");
   const app = createApp({
     config,
-    stampJobs: new StampJobs(stamp, new SerialQueue()),
+    stampJobs: new StampJobs(stamp, queue),
     verifier: verify,
     binaryExists: () => binFound,
     zotsVersion,
     wallet,
+    onStampAccepted,
   });
   server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server!.once("listening", resolve));
@@ -219,6 +233,48 @@ describe("POST /api/stamp", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe("wallet_not_ready");
     expect(stamper).not.toHaveBeenCalled();
+  });
+
+  it("re-checks the wallet behind each accepted stamp and refuses the next stamp until it finishes", async () => {
+    // SYNTHETIC balance output, as in walletProbe.test.ts.
+    const balanceLine = (zat: number) => `  Balance: ${(zat / 1e8).toFixed(8)} ZEC (${zat} zatoshis)\n`;
+    let zatoshis = 30_000;
+    const order: string[] = [];
+    const queue = new SerialQueue();
+    const probe = new WalletProbe({
+      bin: BIN,
+      network: "testnet",
+      enqueue: (t) => queue.run(t),
+      run: async () => (order.push("balance"), { exitCode: 0, stdout: balanceLine(zatoshis), stderr: "", timedOut: false, truncated: false, spawnFailed: false }),
+    });
+    await probe.refresh();
+    let finishStamp!: () => void;
+    const stamper = vi.fn<Stamper>(
+      () =>
+        new Promise<StampResult>((resolve) => {
+          order.push("stamp");
+          finishStamp = () => {
+            zatoshis = 10_000; // the stamp spent the fee
+            resolve({ ok: true, proof: confirmedProof as never });
+          };
+        }),
+    );
+    const { base, post } = await start({ stamper, queue, wallet: () => probe.current(), onStampAccepted: () => probe.invalidate() });
+    const health = async () => (await fetch(`${base}/api/health`)).json();
+
+    expect(await health()).toMatchObject({ stampReady: true, wallet: "ready" });
+    expect((await post("/api/stamp", { hash: HASH })).status).toBe(202);
+    // From acceptance on, the old "ready" no longer counts.
+    expect(await health()).toMatchObject({ stampReady: false, wallet: "checking", stampBlocker: { code: "wallet_checking" } });
+    const second = await post("/api/stamp", { hash: "b".repeat(64) });
+    expect(second.status).toBe(503);
+    expect((await second.json()).error).toBe("wallet_not_ready");
+
+    await vi.waitFor(() => expect(stamper).toHaveBeenCalledTimes(1));
+    finishStamp();
+    await vi.waitFor(async () => expect(await health()).toMatchObject({ wallet: "low_balance", stampBlocker: { code: "wallet_low_balance" } }));
+    // The re-check ran behind the stamp, so it saw the balance after the spend.
+    expect(order).toEqual(["balance", "stamp", "balance"]);
   });
 
   it.each(["checking", "low_balance", "unavailable"] as const)("still checks receipts while the wallet is %s", async (state) => {

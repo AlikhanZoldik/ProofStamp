@@ -62,6 +62,9 @@ export class WalletProbe {
   private state: WalletState = "checking";
   private checkedAt = -Infinity;
   private inFlight: Promise<void> | null = null;
+  /** Bumped by invalidate(); a check started under an older generation is stale. */
+  private generation = 0;
+  private inFlightGeneration = -1;
   private readonly okTtlMs: number;
   private readonly failTtlMs: number;
   private readonly timeoutMs: number;
@@ -81,15 +84,25 @@ export class WalletProbe {
     return this.state;
   }
 
-  /** Funds changed (a stamp ran): check again soon, keeping the last answer until then. */
+  /**
+   * A stamp was accepted and will spend funds. Report "checking" from now on, so no further
+   * stamp is accepted on the old answer, and queue a new check. The check goes through the
+   * shared queue behind the stamp (call this after the stamp is enqueued), so it sees the
+   * balance after the spend. Any check already in flight saw the old balance and is discarded.
+   */
   invalidate(): void {
+    this.generation += 1;
+    this.state = "checking";
     this.checkedAt = -Infinity;
+    void this.refresh();
   }
 
   refresh(): Promise<void> {
-    if (this.inFlight) return this.inFlight;
+    if (this.inFlight && this.inFlightGeneration === this.generation) return this.inFlight;
     const { bin, run, network, enqueue } = this.options;
-    this.inFlight = (async () => {
+    const generation = this.generation;
+    this.inFlightGeneration = generation;
+    const check = (async () => {
       let next: WalletState;
       try {
         const result = await enqueue(() =>
@@ -101,11 +114,13 @@ export class WalletProbe {
       } catch {
         next = "unavailable";
       }
+      if (generation !== this.generation) return; // Funds changed meanwhile: a newer check decides.
       if (next !== this.state) logEvent("wallet", "checked", { state: next });
       this.state = next;
       this.checkedAt = this.now();
       this.inFlight = null;
     })();
-    return this.inFlight;
+    this.inFlight = check;
+    return check;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CHECK_PARAM } from "./lib/verifyLink";
 import type { HealthResponse } from "../../shared/src/api.js";
 import { CertificatesGuide } from "./components/CertificatesGuide";
@@ -26,16 +26,19 @@ export function App() {
   useEffect(() => {
     api.health().then(setHealth, () => setHealthError(true));
   }, []);
+  const refreshHealth = useCallback(() => {
+    api.health().then(setHealth, () => undefined);
+  }, []);
 
-  // While the server is still checking its wallet (or the check failed), ask again so the
+  // While the server is checking its wallet (at start and after each stamp) or the check failed, ask again so the
   // stamp button unlocks without a reload. Not needed once ready or when zots is not configured.
   const recheck = health?.stampBlocker?.code === "wallet_checking" || health?.stampBlocker?.code === "wallet_unavailable";
   useEffect(() => {
     if (!recheck) return;
     // An interval, so one failed request does not stop the re-checks.
-    const id = window.setInterval(() => api.health().then(setHealth, () => undefined), HEALTH_RECHECK_MS);
+    const id = window.setInterval(refreshHealth, HEALTH_RECHECK_MS);
     return () => window.clearInterval(id);
-  }, [recheck]);
+  }, [recheck, refreshHealth]);
 
   function go(id: TabId) {
     setTab(id);
@@ -117,7 +120,7 @@ export function App() {
         </div>
 
         <section className="panel" role="tabpanel" id="panel-stamp" aria-labelledby="tab-stamp" hidden={tab !== "stamp"}>
-          <StampPanel health={health} />
+          <StampPanel health={health} onWalletChanged={refreshHealth} />
         </section>
         <section className="panel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden={tab !== "verify"}>
           <VerifyPanel health={health} linkHash={INITIAL_HASH} />

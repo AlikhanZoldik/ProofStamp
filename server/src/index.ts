@@ -38,14 +38,7 @@ const wallet = realZotsReady
   ? new WalletProbe({ bin: config.zotsBin!, run, network: config.network, enqueue: (task) => queue.run(task) })
   : null;
 void wallet?.refresh();
-const baseStamper = createStamper(zotsConfig, run);
-const stamper: typeof baseStamper = async (hash) => {
-  try {
-    return await baseStamper(hash);
-  } finally {
-    wallet?.invalidate(); // A stamp spent funds: check again on the next health request.
-  }
-};
+const stamper = createStamper(zotsConfig, run);
 const verifier = createVerifier(zotsConfig, run);
 const app = createApp({
   config,
@@ -54,6 +47,8 @@ const app = createApp({
   binaryExists,
   zotsVersion: () => version.current(),
   wallet: () => wallet?.current() ?? "not_configured",
+  // Called right after a stamp is queued: "checking" until a balance check behind it finishes.
+  onStampAccepted: () => wallet?.invalidate(),
   staticDir: resolve(process.cwd(), "dist/client"),
 });
 

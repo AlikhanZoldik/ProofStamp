@@ -100,9 +100,26 @@ describe("WalletProbe", () => {
     expect(run).toHaveBeenCalledTimes(2);
 
     probe.invalidate();
-    expect(probe.current()).toBe("ready"); // keeps the last answer while re-checking
+    expect(probe.current()).toBe("checking"); // funds are being spent: the old answer no longer counts
     await probe.refresh();
+    expect(probe.current()).toBe("ready");
     expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("discards a check that started before invalidate and decides by the newer one", async () => {
+    const releases: Array<(stdout: string) => void> = [];
+    const run: ZotsRunner = () => new Promise((resolve) => releases.push((stdout) => resolve(result({ stdout }))));
+    const probe = new WalletProbe({ bin: "/bin/zots", run, network: "testnet", enqueue: (t) => t() });
+    const stale = probe.refresh();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    probe.invalidate(); // a stamp was accepted while the first check was running
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[0]!(syntheticBalance(100_000)); // the old balance, from before the spend
+    await stale;
+    expect(probe.current()).toBe("checking");
+    releases[1]!(syntheticBalance(5_000));
+    await probe.refresh();
+    expect(probe.current()).toBe("low_balance");
   });
 
   it("runs through the shared queue, so it never overlaps a stamp", async () => {
