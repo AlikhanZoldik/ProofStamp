@@ -58,3 +58,15 @@ export const SYNTHETIC_PENDING = lines(
   `  Hash (sha256): ${HASH}`,
   "! No attestations found - proof is pending confirmation",
 );
+
+/**
+ * SYNTHETIC stdout/stderr for a txid that lightwalletd does not know. Built from
+ * source reading (zots-zcash wallet.rs `Failed to fetch transaction: {e:?}`,
+ * anyhow's `Error: {err:?}` from `main`) and the shape the user reported from
+ * a run ("Error: Failed to fetch transaction ... NotFound", exit code 1). The
+ * Status fields after `code` are illustrative, not copied from a real run.
+ */
+export const SYNTHETIC_FETCH_NOT_FOUND_STDOUT = lines(...header);
+export const SYNTHETIC_FETCH_NOT_FOUND_STDERR = lines(
+  `Error: Failed to fetch transaction: Status { code: NotFound, message: "transaction not found", source: None }`,
+);

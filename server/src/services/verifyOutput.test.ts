@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SYNTHETIC_CANNOT_DECRYPT,
+  SYNTHETIC_FETCH_NOT_FOUND_STDERR,
+  SYNTHETIC_FETCH_NOT_FOUND_STDOUT,
   SYNTHETIC_MEMO_MISMATCH,
   SYNTHETIC_NOT_FOUND,
   SYNTHETIC_PENDING,
@@ -13,6 +15,7 @@ import type { ZotsRunResult } from "./zotsRunner.js";
 const ok = (stdout: string): ZotsRunResult => ({
   exitCode: 0,
   stdout,
+  stderr: "",
   timedOut: false,
   truncated: false,
   spawnFailed: false,
@@ -96,6 +99,69 @@ describe("classifyVerifyOutput (synthetic output)", () => {
   it("rejects output with leftover control characters", () => {
     expect(classifyVerifyOutput(ok(SYNTHETIC_VALID + "\u0007\n"))).toBe("error");
     expect(classifyVerifyOutput(ok(SYNTHETIC_VALID + "\u001b\n"))).toBe("error");
+  });
+});
+
+describe("classifyVerifyOutput: transaction fetch NotFound (synthetic, exit code 1)", () => {
+  const fetchNotFound = (over: Partial<ZotsRunResult> = {}): ZotsRunResult => ({
+    exitCode: 1,
+    stdout: SYNTHETIC_FETCH_NOT_FOUND_STDOUT,
+    stderr: SYNTHETIC_FETCH_NOT_FOUND_STDERR,
+    timedOut: false,
+    truncated: false,
+    spawnFailed: false,
+    ...over,
+  });
+
+  it("classifies the anyhow NotFound fetch error as not_found", () => {
+    expect(classifyVerifyOutput(fetchNotFound())).toBe("not_found");
+  });
+
+  it("accepts tracing log lines and colour codes around the Error line", () => {
+    const stderr =
+      "\u001b[2m2026-12-19T10:00:00Z\u001b[0m \u001b[32m INFO\u001b[0m Fetching transaction bbbb on testnet for verification\r\n" +
+      SYNTHETIC_FETCH_NOT_FOUND_STDERR.replace("\n", "\r\n");
+    expect(classifyVerifyOutput(fetchNotFound({ stderr }))).toBe("not_found");
+  });
+
+  it("requires exit code exactly 1", () => {
+    expect(classifyVerifyOutput(fetchNotFound({ exitCode: 2 }))).toBe("error");
+    expect(classifyVerifyOutput(fetchNotFound({ exitCode: 0 }))).toBe("error");
+  });
+
+  it("stays error on timeout, truncation or spawn failure", () => {
+    expect(classifyVerifyOutput(fetchNotFound({ timedOut: true }))).toBe("error");
+    expect(classifyVerifyOutput(fetchNotFound({ truncated: true }))).toBe("error");
+    expect(classifyVerifyOutput(fetchNotFound({ spawnFailed: true, exitCode: null }))).toBe("error");
+  });
+
+  it("stays error for other fetch failures", () => {
+    const unavailable = SYNTHETIC_FETCH_NOT_FOUND_STDERR.replace("code: NotFound", "code: Unavailable");
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: unavailable }))).toBe("error");
+    const glued = SYNTHETIC_FETCH_NOT_FOUND_STDERR.replace("code: NotFound", "code: NotFoundish");
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: glued }))).toBe("error");
+    const inMessage = SYNTHETIC_FETCH_NOT_FOUND_STDERR.replace("code: NotFound", "code: Internal").replace("transaction not found", "NotFound");
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: inMessage }))).toBe("error");
+  });
+
+  it("stays error for other propagated errors that mention NotFound", () => {
+    const parse = "Error: Failed to parse transaction: NotFound\n";
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: parse }))).toBe("error");
+  });
+
+  it("stays error with no stderr, or with more than one Error line", () => {
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: "" }))).toBe("error");
+    const twice = SYNTHETIC_FETCH_NOT_FOUND_STDERR + "Error: something else\n";
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: twice }))).toBe("error");
+  });
+
+  it("stays error when stdout carries any verdict", () => {
+    expect(classifyVerifyOutput(fetchNotFound({ stdout: SYNTHETIC_VALID }))).toBe("error");
+    expect(classifyVerifyOutput(fetchNotFound({ stdout: SYNTHETIC_NOT_FOUND }))).toBe("error");
+  });
+
+  it("stays error when stderr keeps stray control characters", () => {
+    expect(classifyVerifyOutput(fetchNotFound({ stderr: SYNTHETIC_FETCH_NOT_FOUND_STDERR + "\u0007" }))).toBe("error");
   });
 });
 

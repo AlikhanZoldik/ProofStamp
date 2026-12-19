@@ -10,7 +10,7 @@ const HASH = "c".repeat(64);
 const BIN = process.platform === "win32" ? "C:\\tools\\zots.exe" : "/usr/local/bin/zots";
 const config = loadConfig({ ZOTS_BIN: BIN, ZOTS_SEED: "x" });
 
-const okRun: ZotsRunResult = { exitCode: 0, stdout: "", timedOut: false, truncated: false, spawnFailed: false };
+const okRun: ZotsRunResult = { exitCode: 0, stdout: "", stderr: "", timedOut: false, truncated: false, spawnFailed: false };
 
 const proofFor = (hash: string, attestations = 1) =>
   JSON.stringify({
