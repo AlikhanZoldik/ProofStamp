@@ -440,3 +440,7 @@ Disclosed in the spirit of the hackathon:
 
 - [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) by AbdelStark (MIT), used as an external CLI and not vendored. The NU8-compatible build comes from our fork, [AlikhanZoldik/zopentimestamps](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade), which keeps the original licence and authorship.
 - Built for Zcash Build Weekend, Records & Verification track.
+
+## License
+
+ProofStamp is released under the [MIT License](LICENSE). zOpenTimestamps keeps its own MIT licence and authorship.
