@@ -34,7 +34,6 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
   const v = verdictFor(response.status, simulated);
   return (
     <section className={`verdict verdict-${v.tone}${simulated ? " verdict-simulated" : ""}`} aria-labelledby="verdict-word">
-      {simulated && <p className="verdict-kicker">SIMULATED: nothing was checked on a real chain</p>}
       <h3 className="verdict-word" id="verdict-word">
         <VerdictIcon tone={v.tone} />
         {v.word}

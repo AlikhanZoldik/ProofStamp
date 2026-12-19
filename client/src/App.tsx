@@ -40,24 +40,25 @@ export function App() {
   const simulated = health?.simulated === true;
 
   return (
-    <div className={`page${simulated ? " page-simulated" : ""}`}>
-      {simulated && (
-        <div className="sim-band" role="status">
-          <strong className="sim-word">SIMULATED</strong>
-          <span className="sim-text">Demo mode. No Zcash transaction is sent or checked, and receipts from this server prove nothing.</span>
-        </div>
-      )}
-
+    <div className="page">
       <header className="topbar">
         <p className="wordmark">
           <span className="wordmark-seal" aria-hidden="true" />
           ProofStamp
         </p>
-        <p className={`network network-${simulated ? "simulated" : network}`}>
-          <span className="network-dot" aria-hidden="true" />
-          {health ? (simulated ? `Simulated ${network}` : `Zcash ${network}`) : "Connecting…"}
-          {health?.zotsVersion && !simulated && <span className="network-version">zots {health.zotsVersion}</span>}
-        </p>
+        <div className="status-badges">
+          {simulated && (
+            <p className="demo-badge" title="No Zcash transaction is sent or checked, and receipts from this server prove nothing.">
+              Demo mode
+              <span className="sr-only">: no Zcash transaction is sent or checked, and receipts from this server prove nothing.</span>
+            </p>
+          )}
+          <p className={`network network-${network}`}>
+            <span className="network-dot" aria-hidden="true" />
+            {health ? `Zcash ${network}` : "Connecting…"}
+            {health?.zotsVersion && !simulated && <span className="network-version">zots {health.zotsVersion}</span>}
+          </p>
+        </div>
       </header>
 
       <section className="hero">

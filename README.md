@@ -6,9 +6,9 @@ Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fin
 
 Built for **Zcash Build Weekend**, track **Records & Verification**. ProofStamp is a web app around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`). It calls the CLI rather than reimplementing any Zcash transaction code.
 
-![Checking a receipt: the document and receipt fingerprints match, and the result is a large "Valid" (simulation mode)](docs/screenshot-simulated-valid.png)
+![Checking a receipt in demo mode: the document and receipt fingerprints match, and the result reads "Valid (simulated)"](docs/screenshot-simulated-valid.png)
 
-*Screenshot taken in simulation mode, which is why the SIMULATED band is shown. See [Demo mode](#demo-mode-no-wallet-needed).*
+*Screenshot taken in demo mode (note the Demo mode badge and "Valid (simulated)"): no real transaction was sent or checked. See [Demo mode](#2-demo-mode-no-wallet-needed).*
 
 ---
 
@@ -131,7 +131,7 @@ PROOFSTAMP_SIMULATE=true npm start      # http://127.0.0.1:8787
 
 On Windows PowerShell: `$env:PROOFSTAMP_SIMULATE="true"; npm start`.
 
-In demo mode a **fake zots inside the server** answers instead of the real binary. Nothing is spawned, no wallet is used and no transaction is sent. The real stamper, receipt validation and output parser still run, on output shaped like zots's. The UI shows a large **SIMULATED** band, receipts download as `*.SIMULATED.zots`, simulated transaction IDs start with `5151515151515151`, and every stamp and verify response carries `"simulated": true`. A real ProofStamp server answers a simulated receipt with *Not found* without calling zots. Simulated receipts prove nothing.
+In demo mode a **fake zots inside the server** answers instead of the real binary. Nothing is spawned, no wallet is used and no transaction is sent. The real stamper, receipt validation and output parser still run, on output shaped like zots's. The header shows a **Demo mode** badge next to the network, a valid result reads **Valid (simulated)**, receipts download as `*.SIMULATED.zots`, simulated transaction IDs start with `5151515151515151`, and every stamp and verify response carries `"simulated": true`. A real ProofStamp server answers a simulated receipt with *Not found* without calling zots. Simulated receipts prove nothing.
 
 ### 3. Real stamping on testnet
 
