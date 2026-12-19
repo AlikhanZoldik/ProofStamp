@@ -564,6 +564,61 @@ code {
   white-space: nowrap;
 }
 
+.receipt-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.button-small[aria-pressed="true"],
+.button-small[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Check link: QR code plus copy and open */
+.check-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 16px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+}
+
+.verify .check-link {
+  margin-top: 16px;
+}
+
+.check-qr {
+  flex: none;
+  width: 168px;
+  height: 168px;
+  color: var(--ink);
+}
+
+.check-link-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.check-link-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.check-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+a.button {
+  text-decoration: none;
+}
+
 .batch-digest {
   flex: none;
   color: var(--slate);
@@ -919,6 +974,20 @@ code {
 
 /* Phones */
 @media (max-width: 680px) {
+  .check-link {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .check-qr {
+    width: 180px;
+    height: 180px;
+  }
+
+  .receipt-list li {
+    flex-wrap: wrap;
+  }
+
   .page {
     padding: 0 16px 36px;
   }

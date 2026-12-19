@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { CHECK_PARAM } from "./lib/verifyLink";
 import type { HealthResponse } from "../../shared/src/api.js";
 import { CertificatesGuide } from "./components/CertificatesGuide";
 import { StampPanel } from "./components/StampPanel";
@@ -13,9 +14,11 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 const HEALTH_RECHECK_MS = 15_000;
+/** A check link (#check=…) opens the check page with the receipt filled in. Read once, at load. */
+const INITIAL_HASH = window.location.hash;
 
 export function App() {
-  const [tab, setTab] = useState<TabId>("stamp");
+  const [tab, setTab] = useState<TabId>(INITIAL_HASH.startsWith(`#${CHECK_PARAM}=`) ? "verify" : "stamp");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState(false);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ stamp: null, verify: null, certificates: null });
@@ -117,7 +120,7 @@ export function App() {
           <StampPanel health={health} />
         </section>
         <section className="panel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden={tab !== "verify"}>
-          <VerifyPanel health={health} />
+          <VerifyPanel health={health} linkHash={INITIAL_HASH} />
         </section>
         <section className="panel" role="tabpanel" id="panel-certificates" aria-labelledby="tab-certificates" hidden={tab !== "certificates"}>
           <CertificatesGuide onGo={go} />

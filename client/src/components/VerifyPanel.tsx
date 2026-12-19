@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
 import { MAX_PROOF_BYTES } from "../../../shared/src/proof.js";
 import { parseReceiptText, type ReceiptCheck } from "../../../shared/src/receipt.js";
 import { api } from "../lib/api";
+import { receiptFromHash } from "../lib/verifyLink";
+import { CheckLink } from "./CheckLink";
 import { MAX_FILE_BYTES, formatBytes } from "../lib/hashFile";
 import { DropZone } from "./DropZone";
 import { Fingerprint } from "./Fingerprint";
@@ -22,12 +24,24 @@ const MODIFIED: VerifyResponse = {
   message: "The document's fingerprint differs from the one in the receipt. The file has changed since it was stamped, or it is a different file.",
 };
 
-export function VerifyPanel({ health }: { health: HealthResponse | null }) {
+export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse | null; linkHash?: string }) {
   const [doc, chooseDoc] = useHashedFile();
   const [proof, setProof] = useState<LoadedProof>(null);
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   // Choosing a new file makes any check in flight stale.
   const ticket = useRef(0);
+
+  // A check link: fill in its receipt once the server's network is known (receipts are validated against it).
+  const network = health?.network;
+  const linkUsed = useRef(false);
+  useEffect(() => {
+    if (!network || linkUsed.current) return;
+    const linked = receiptFromHash(linkHash, network);
+    if (!linked.found) return;
+    linkUsed.current = true;
+    const file = new File([linked.text ?? ""], "Receipt from the check link", { type: "application/json" });
+    setProof({ file, check: linked.check });
+  }, [linkHash, network]);
 
   function reset() {
     ticket.current++;
@@ -149,6 +163,13 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
           <Verdict response={{ status: "error", message: outcome.message }} network={health?.network ?? "testnet"} />
         )}
         {outcome.kind === "result" && <Verdict response={outcome.response} network={health?.network ?? "testnet"} />}
+        {outcome.kind === "result" && validProof && outcome.response.status === "valid" && (
+          <CheckLink
+            receipt={validProof.kind === "batch" ? validProof.receipt : validProof.proofCheck.proof}
+            fileName={doc.state === "ready" ? doc.file.name : "this document"}
+            title="Share this check"
+          />
+        )}
       </div>
     </div>
   );

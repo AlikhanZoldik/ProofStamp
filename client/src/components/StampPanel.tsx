@@ -6,6 +6,7 @@ import type { BatchReceipt } from "../../../shared/src/receipt.js";
 import { api, ApiRequestError } from "../lib/api";
 import { downloadJson, formatElapsed, formatUnixUtc, receiptFileName } from "../lib/format";
 import { MAX_FILE_BYTES, formatBytes } from "../lib/hashFile";
+import { CheckLink } from "./CheckLink";
 import { DropZone } from "./DropZone";
 import { Fingerprint } from "./Fingerprint";
 import { TxLink } from "./TxLink";
@@ -36,6 +37,8 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
   const [hashed, choose] = useHashedFiles();
   const [run, setRun] = useState<Run>({ phase: "idle" });
   const [now, setNow] = useState(Date.now());
+  // Which batch file's check link is shown (single stamps show theirs directly).
+  const [linkFor, setLinkFor] = useState(0);
   // File names in the order their digests were sent; they never leave the browser.
   const fileNames = useRef<string[]>([]);
 
@@ -69,6 +72,7 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
           const receipts: IssuedReceipt[] = job.receipts
             ? job.receipts.map((receipt, i) => ({ fileName: names[i] ?? `file-${i + 1}`, receipt, batch: true }))
             : [{ fileName: names[0] ?? "document", receipt: job.proof, batch: false }];
+          setLinkFor(0);
           return setRun({ phase: "done", proof: job.proof, receipts });
         }
         if (job.status === "incomplete" && job.txid) {
@@ -251,14 +255,22 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
               stamping server's clock, not the block's own timestamp, and neither value is checked later.
             </p>
             {run.receipts.length === 1 ? (
-              <ReceiptDownload item={run.receipts[0]!} simulated={simulated} primary />
+              <>
+                <ReceiptDownload item={run.receipts[0]!} simulated={simulated} primary />
+                <CheckLink receipt={run.receipts[0]!.receipt} fileName={run.receipts[0]!.fileName} />
+              </>
             ) : (
               <>
                 <ul className="receipt-list">
                   {run.receipts.map((item, i) => (
                     <li key={i}>
                       <span className="batch-name">{item.fileName}</span>
-                      <ReceiptDownload item={item} simulated={simulated} />
+                      <span className="receipt-actions">
+                        <button type="button" className="button button-small" aria-pressed={linkFor === i} onClick={() => setLinkFor(i)}>
+                          Check link<span className="sr-only"> for {item.fileName}</span>
+                        </button>
+                        <ReceiptDownload item={item} simulated={simulated} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -269,6 +281,7 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
                 >
                   Download all {run.receipts.length} receipts
                 </button>
+                {run.receipts[linkFor] && <CheckLink receipt={run.receipts[linkFor]!.receipt} fileName={run.receipts[linkFor]!.fileName} />}
               </>
             )}
             <p className="note note-quiet">

@@ -110,6 +110,15 @@ A receipt is a small JSON file:
 }
 ```
 
+### Check links and QR codes
+
+Each receipt card and each result screen shows a **check link** with a QR code. Opening the link (or scanning the code) shows this server's check page with the receipt already filled in. The person checking chooses the document and sees the result: no account, nothing to install, no receipt file to handle.
+
+- The receipt rides in the URL **fragment** (`/#check=…`), which browsers never send to the server, so it stays out of requests and access logs. The document never does.
+- To keep the QR code scannable, the receipt is packed into bytes before base64url: about 100 characters for a single receipt and at most about 410 for a batch one.
+- On opening, the page rebuilds the receipt JSON and validates it with the same strict rules as an uploaded file. A damaged or edited link is refused.
+- The link points to the issuer's server, the one that can read the memo. It is the same issuer-run check, made quicker to reach.
+
 ### Batch stamping: many files, one transaction
 
 Choose 2 to 64 files together and they share one stamp. This suits a university issuing a whole graduating class at once.
@@ -299,8 +308,9 @@ server/src/
   services/        zotsRunner (execFile), stamp, verify, verifyOutput (classification),
                    simulatedZots (demo mode), zotsVersion, walletProbe, rateLimiter
 client/src/
-  components/      three-step stamp flow, check page and verdict, certificates guide
-  lib/             Web Crypto hashing, API client, formatting, verdict table
+  components/      three-step stamp flow (single or batch), check page and verdict,
+                   check link with QR code, certificates guide
+  lib/             Web Crypto hashing, API client, formatting, verdict table, check links
 ```
 
 Stack: Node.js, TypeScript, Express 5, React 19, Vite and Vitest. No database and no external services beyond the lightwalletd server zots uses.
