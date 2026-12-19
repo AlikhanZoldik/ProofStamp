@@ -1,0 +1,20 @@
+# Secrets: only the example env file is tracked
+.env
+.env.*
+!.env.example
+
+# Generated proofs and local runtime data
+*.zots
+tmp/
+data/
+
+# Per-user Claude Code settings
+.claude/settings.local.json
+
+node_modules/
+dist/
+coverage/
+*.log
+
+# Upstream reference checkout (separate Git repo)
+zopentimestamps/

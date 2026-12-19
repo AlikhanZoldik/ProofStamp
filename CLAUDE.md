@@ -1,0 +1,123 @@
+# ProofStamp
+
+## Goal
+
+Build a small weekend-hackathon web app in the Records & Verification track. The app lets a user timestamp a document hash on Zcash testnet and verify a `.zots` proof. The browser computes SHA-256; document bytes must never be uploaded. Reuse the upstream zOpenTimestamps CLI (`zots`) instead of implementing Zcash transaction logic.
+
+The upstream source checkout currently lives in `zopentimestamps/` for inspection. It is a separate Git repository and is a reference checkout, not the ProofStamp application. Do not modify or commit upstream files unless explicitly asked.
+
+## Work sequence
+
+1. Inspect the local zots source and CLI help before relying on command behavior. Do not implement the app until the initial CLI and source review is complete.
+2. Write down verified behavior, limitations, and the proposed API/folder structure.
+3. Implement the smallest end-to-end testnet stamp and verify flow.
+4. Consider batch/Merkle stamping only after the basic flow works end to end.
+
+Keep changes small and make a commit after each working step. Before a commit, ask the `reviewer` agent to review the changes.
+
+## Proposed stack and layout
+
+- Backend: Node.js + TypeScript + Express (use Fastify only if a concrete need appears).
+- Frontend: React + Vite + TypeScript.
+- Tests: Vitest for hash validation, proof parsing, and later Merkle logic.
+
+Proposed layout:
+
+```text
+server/src/{routes,services,validation,jobs}/
+client/src/{components,lib}/
+shared/src/
+```
+
+Keep CLI invocation, proof parsing, validation, and job state in small server modules. Avoid introducing a monorepo framework or extra services for this prototype.
+
+## zots facts verified from the checked-out source
+
+- Source: `zopentimestamps/`; CLI is the `zots-cli` crate. `zots --version`, `zots --help`, `zots stamp --help`, `zots verify --help`, and `zots wallet --help` were run successfully against the installed `zots 0.1.1` binary at `C:\Users\Admin\.local\bin\zots.exe`. Rust/Cargo are not on PATH, so rebuilding the CLI from source is not currently available.
+- `zots stamp [--hash <HASH>] [-o|--output <PATH>] [--no-wait]` accepts either 40 or 64 hex characters in source. A 64-character digest is decoded and used as the 32-byte digest as-is. A 40-character value is treated as a Git hash and hashed. The web API must accept exactly 64 lowercase hex characters.
+- `zots verify <PROOF> [--file <FILE>]` prints human-readable output, not JSON; its help exposes no JSON-output option. Source inspection shows a hash mismatch against `--file` prints an error but returns `Ok(())`; a failed on-chain verification also prints a failure and returns `Ok(())`. Therefore exit code 0 does **not** establish validity. Do not decide API validity from exit code alone. Parse/validate the proof and inspect the CLI result carefully; preferably fix or wrap the CLI with a stable machine-readable success/failure contract before relying on it.
+- Stamp waits by polling the wallet/lightwalletd tip up to 10 iterations, sleeping 30 seconds per iteration after sync. This can take roughly five minutes plus synchronization time. The current source checks that the tip advanced, not that the stamped transaction itself was confirmed, and records local wall-clock time as `block_time`; disclose these limitations and do not describe the result as a stronger consensus proof than it is.
+- `--no-wait` saves a proof with an empty attestations array. The transaction ID is printed separately and is not included in that pending proof. The current CLI has no command to later complete that proof. Do not use `--no-wait` for the MVP unless a separate, verified completion flow is implemented.
+- All CLI result lines (success, error, info) go to **stdout** via `println!` (`output.rs`); stderr carries only `tracing` logs (`main.rs`). `colored` disables colour on a non-TTY and honours `NO_COLOR`, but `print_link` always writes an OSC 8 hyperlink escape (`ESC ] 8 ; ; <url> ESC \`). Only errors propagated with `?` (bad proof file, config, lightwalletd fetch, tx parse) give a non-zero exit.
+- Success line as printed: `✓ VALID TIMESTAMP (verified on-chain)` (`print_success` adds `✓ `). Failure: `✗ VERIFICATION FAILED`, then `  Reason: <text>` (`print_info` indents two spaces). Known reason texts: `Transaction not found on blockchain`, `Transaction found but memo hash does not match`, `Could not decrypt transaction outputs. This may be a transaction from a different wallet.` These line formats come from source reading; confirm them against real `zots verify` output on this machine before relying on the parser.
+- `verify_timestamp_tx` uses the attestation's `block_height` only as decryption context; it does not check that the transaction was actually mined at that height, and `block_time` (local wall-clock time at stamp) is not checked at all.
+- Stamp input is `trim()`-ed and a leading `0x` stripped; uppercase hex is accepted by the CLI. Without `-o` the output defaults to `<first 16 hex>.zots` in the working directory, so always pass a server-generated `-o` path in a temp dir.
+- Proof JSON as written by the CLI: `{ version: 1, hash, hash_algorithm, attestations: [{ network, txid, block_height, block_time, memo_offset }] }`. `hash_algorithm` is always serialized; `network` is a `mainnet`/`testnet` enum; `txid` is lowercase hex in display byte order; `block_height`/`block_time` are `u32`, `memo_offset` is `u16` (written as `0`). The CLI verifies only `attestations[0]` and ignores the rest.
+- `zots info <PROOF>` prints proof fields in text. `zots wallet` supports `sync`, `balance`, `address`, and `info` (not a `height` subcommand).
+- Stamp uses `--hash`, `--output`, `--hash-algorithm`, `--no-wait`; verification takes the proof as a positional argument and optional `--file`.
+- Source config reads `ZOTS_SEED` (required), `ZOTS_NETWORK` (defaults to testnet), `ZOTS_LIGHTWALLETD`, `ZOTS_BIRTHDAY_HEIGHT`, and `ZOTS_DATA_DIR`. The source README warns this is experimental and unaudited; use testnet only.
+
+## Verify contract (until zots has a machine-readable mode)
+
+**1. Validate the proof before spawning zots.** Reject with `400 invalid_proof` unless all of these hold:
+
+- The top level has exactly the keys `version`, `hash`, `hash_algorithm`, `attestations`; each attestation has exactly `network`, `txid`, `block_height`, `block_time`, `memo_offset`. No unknown keys.
+- `version === 1`; `hash_algorithm === "sha256"` (the browser hashes with SHA-256, so `blake3` is rejected).
+- `hash` matches `^[0-9a-f]{64}$`.
+- `attestations` has **exactly one** entry. Zero entries returns `pending` without spawning zots (the MVP never creates such proofs). More than one is rejected as `invalid_proof`: zots checks only the first, so any others would be shown unverified.
+- `network === "testnet"`; `txid` matches `^[0-9a-f]{64}$`.
+- `block_height` is an integer in `1..4294967295`, `block_time` an integer in `0..4294967295`, `memo_offset` an integer in `0..65535`. No floats, strings or negatives.
+- No string contains control characters (C0, DEL, C1). The regexes above already exclude them; keep the check as a guard.
+
+Then compare `hash` with the browser-computed hash and return `modified` on mismatch, without spawning zots. Otherwise write a **freshly serialized copy of the validated fields** (never the client's raw bytes) to a server-generated path in a per-request temp dir, run `zots verify <path>` without `--file`, then delete the temp dir.
+
+**2. Capture output safely.** Use `execFile` with an args array, a timeout, `maxBuffer`, and `NO_COLOR=1` in the child env. Decode stdout as UTF-8 and normalize `\r\n` to `\n`. Return `error` on a timeout, a kill, a `maxBuffer` overflow or other truncation, or a non-zero exit.
+
+**3. Strip escapes.** Remove OSC sequences (`ESC ] … BEL` or `ESC ] … ESC \`, which covers OSC 8 links) and CSI sequences (`ESC [ … final byte`). If any `ESC` or other control character apart from `\n` and `\t` remains, return `error`.
+
+**4. Classify lines.** Compare each line after `trim()` against these exact strings:
+
+- `valid`: exit 0, **exactly one** line equal to `✓ VALID TIMESTAMP (verified on-chain)`, **no** line starting with `✗`, and no line containing `VERIFICATION FAILED`.
+- `not_found`: exit 0, exactly one line equal to `✗ VERIFICATION FAILED`, exactly one line equal to `Reason: Transaction not found on blockchain`, and no success line.
+- `cannot_verify` (non-valid): exit 0, `✗ VERIFICATION FAILED`, and the reason `Could not decrypt transaction outputs. This may be a transaction from a different wallet.` This is the expected result for a proof stamped by another wallet. See the issuer-server model below.
+- `error` (non-valid): everything else, including `Transaction found but memo hash does not match`, `No attestations found`, an unknown reason, duplicate or contradictory lines, both a success and a failure line, a non-zero exit, a timeout, or truncation.
+
+Never show "Valid" for `pending`, `cannot_verify`, `error`, or any output that doesn't match the `valid` rule exactly. Exit code 0 on its own never means valid.
+
+**5. Present the result honestly.** For a `valid` result, show `block_height` and `block_time` labelled **"recorded in proof (not verified by zots)"**. The CLI checks only that the transaction exists and that its decrypted memo holds the hash. It does not check that the transaction was mined at that height or at that time, and `block_time` is the stamping server's wall-clock time.
+
+## API proposal
+
+- `GET /api/health`: report backend status and, only if it can be queried safely and reliably, wallet sync/balance information. Never expose secrets or full environment values.
+- `POST /api/stamp`: accept `{ "hash": "<64 lowercase hex>" }`, validate before spawning the CLI, create a job ID, and return `202` with `{ "jobId": "...", "status": "pending" }`.
+- `GET /api/stamp/:id`: return `{ "jobId", "status", "proof?", "error?" }`; proof is returned only after confirmation and proof parsing succeed.
+- `POST /api/verify`: accept the proof JSON and the browser-computed file hash. Follow the verify contract above. Statuses: `invalid_proof` (400), `modified`, `pending`, `valid`, `not_found`, `cannot_verify`, `error`. Only `valid` may be shown as "Valid", never on exit code 0 alone.
+
+MVP verification model: the ProofStamp server is both the issuer and the verifier. On-chain verification only works for proofs stamped by this server's wallet, because the memo is decrypted with that seed. A holder checks a certificate by sending the proof and their file hash to the issuer's ProofStamp instance, which is "verify with the issuer's service", not trustless third-party verification. Say this in the UI and docs. Independent verification would need the issuer to publish a viewing key (the CLI has no flag for this today). Treat that as future work.
+
+Keep job state in memory for the hackathon MVP and document that jobs disappear on restart. Do not accept user-supplied filesystem paths for proof output or proof input.
+
+## Security and privacy rules
+
+- Testnet only. Refuse startup if `ZOTS_NETWORK` is set to anything other than `testnet`.
+- Never print, log, return, commit, or include `ZOTS_SEED` or keys in errors, diagnostics, screenshots, or test fixtures.
+- Keep `.env` ignored; commit only `.env.example` with variable names and safe placeholder values. Never read `.env` into agent context.
+- Invoke the binary with Node `child_process.execFile` and an argument array. Never use a shell command string or interpolate user input into a command.
+- Resolve the binary from `ZOTS_BIN`. Set an execution timeout appropriate for the observed stamp wait and cap output size.
+- Do not upload file contents. Hash with browser Web Crypto and send only the digest.
+- Validate all API inputs and proof JSON. Treat CLI output as untrusted input.
+- Do not claim privacy properties that the current CLI cannot provide. Its verify implementation decrypts shielded memos with the wallet seed used to stamp, so a verifier using another issuer's proof may not be able to verify it with an unrelated wallet.
+
+## Commands
+
+The currently installed CLI is available on PATH as `zots`. Check help with:
+
+```powershell
+zots --version
+zots --help
+zots stamp --help
+zots verify --help
+zots wallet --help
+```
+
+To rebuild the upstream source checkout after Rust 1.88+ is installed:
+
+```powershell
+Set-Location .\zopentimestamps
+cargo build --release -p zots-cli
+.\target\release\zots.exe --help
+.\target\release\zots.exe stamp --help
+.\target\release\zots.exe verify --help
+```
+
+Run ProofStamp's package scripts from the repository root once they exist. Do not claim tests passed unless they were run and their result was observed.
