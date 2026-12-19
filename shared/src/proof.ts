@@ -2,13 +2,15 @@
  * Strict validation of `.zots` proofs, following the "Verify contract" in CLAUDE.md.
  *
  * The format mirrors what zots 0.1.1 writes (zots-core/src/proof.rs). It is
- * deliberately stricter than the CLI: only SHA-256, only testnet, exact keys and
- * at most one attestation, because zots verifies only `attestations[0]`.
+ * deliberately stricter than the CLI: only SHA-256, only the server's network
+ * (testnet unless configured otherwise), exact keys and at most one
+ * attestation, because zots verifies only `attestations[0]`.
  */
 import { isSha256Hex } from "./hash.js";
+import type { ZcashNetwork } from "./network.js";
 
 export interface Attestation {
-  network: "testnet";
+  network: ZcashNetwork;
   txid: string;
   block_height: number;
   block_time: number;
@@ -50,7 +52,7 @@ function isIntInRange(value: unknown, min: number, max: number): value is number
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function checkAttestation(value: unknown, errors: string[]): Attestation | null {
+function checkAttestation(value: unknown, network: ZcashNetwork, errors: string[]): Attestation | null {
   if (!isPlainObject(value)) {
     errors.push("Attestation must be an object.");
     return null;
@@ -60,7 +62,13 @@ function checkAttestation(value: unknown, errors: string[]): Attestation | null 
     return null;
   }
   const before = errors.length;
-  if (value.network !== "testnet") errors.push("Only testnet proofs are accepted.");
+  if (value.network !== network) {
+    errors.push(
+      value.network === "testnet" || value.network === "mainnet"
+        ? `This receipt is for Zcash ${value.network}, but this server works on ${network}.`
+        : `Network must be "${network}".`,
+    );
+  }
   if (typeof value.txid !== "string" || !/^[0-9a-f]{64}$/.test(value.txid)) {
     errors.push("Transaction ID must be 64 lowercase hex characters.");
   }
@@ -69,7 +77,7 @@ function checkAttestation(value: unknown, errors: string[]): Attestation | null 
   if (!isIntInRange(value.memo_offset, 0, U16_MAX)) errors.push("Memo offset must be a whole number from 0 to 65535.");
   if (errors.length > before) return null;
   return {
-    network: "testnet",
+    network,
     txid: value.txid as string,
     block_height: value.block_height as number,
     block_time: value.block_time as number,
@@ -82,7 +90,7 @@ function checkAttestation(value: unknown, errors: string[]): Attestation | null 
  * only the validated fields, never the caller's object. That copy is what gets
  * re-serialized for zots.
  */
-export function validateProof(value: unknown): ProofCheck {
+export function validateProof(value: unknown, network: ZcashNetwork = "testnet"): ProofCheck {
   const errors: string[] = [];
   if (!isPlainObject(value)) return { ok: false, errors: ["Proof must be a JSON object."] };
   if (!hasExactKeys(value, PROOF_KEYS)) {
@@ -99,7 +107,7 @@ export function validateProof(value: unknown): ProofCheck {
     errors.push("Proofs with more than one attestation are not accepted: zots checks only the first.");
     return { ok: false, errors };
   }
-  const attestation = value.attestations.length === 1 ? checkAttestation(value.attestations[0], errors) : null;
+  const attestation = value.attestations.length === 1 ? checkAttestation(value.attestations[0], network, errors) : null;
   if (errors.length > 0) return { ok: false, errors };
 
   const proof: ZotsProof = {
@@ -117,7 +125,7 @@ export function validateProof(value: unknown): ProofCheck {
 }
 
 /** Parse proof file text (size-capped), then validate it. */
-export function parseProofText(text: string): ProofCheck {
+export function parseProofText(text: string, network: ZcashNetwork = "testnet"): ProofCheck {
   if (text.length > MAX_PROOF_BYTES) return { ok: false, errors: ["Proof file is too large to be a .zots proof."] };
   let parsed: unknown;
   try {
@@ -125,5 +133,5 @@ export function parseProofText(text: string): ProofCheck {
   } catch {
     return { ok: false, errors: ["Proof file is not valid JSON."] };
   }
-  return validateProof(parsed);
+  return validateProof(parsed, network);
 }

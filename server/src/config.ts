@@ -6,9 +6,21 @@
  */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import type { ZcashNetwork } from "../../shared/src/network.js";
 import type { RateLimitRule } from "./services/rateLimiter.js";
 
 export interface AppConfig {
+  /**
+   * Zcash network for zots and for accepted proofs. Testnet unless ZOTS_NETWORK
+   * is "mainnet" AND PROOFSTAMP_ALLOW_MAINNET is exactly "true".
+   */
+  network: ZcashNetwork;
+  /**
+   * Demo mode: an in-process fake zots (services/simulatedZots.ts) replaces the
+   * binary. Nothing is spawned and no wallet is touched. Every API response and
+   * the UI are marked as simulated.
+   */
+  simulate: boolean;
   /** Absolute path to the zots binary, or null when ZOTS_BIN is unset. */
   zotsBin: string | null;
   seedConfigured: boolean;
@@ -44,11 +56,17 @@ export class ConfigError extends Error {}
 type Env = Record<string, string | undefined>;
 
 export function loadConfig(env: Env = process.env): AppConfig {
-  const network = env.ZOTS_NETWORK;
-  if (network !== undefined && network !== "" && network !== "testnet") {
-    throw new ConfigError(
-      'ZOTS_NETWORK must be "testnet" or unset. ProofStamp refuses to start on any other network.',
-    );
+  const networkRaw = env.ZOTS_NETWORK;
+  let network: ZcashNetwork = "testnet";
+  if (networkRaw === "mainnet") {
+    if (env.PROOFSTAMP_ALLOW_MAINNET !== "true") {
+      throw new ConfigError(
+        'ZOTS_NETWORK is "mainnet", which spends real ZEC. Set PROOFSTAMP_ALLOW_MAINNET=true as well to confirm, or use testnet.',
+      );
+    }
+    network = "mainnet";
+  } else if (networkRaw !== undefined && networkRaw !== "" && networkRaw !== "testnet") {
+    throw new ConfigError('ZOTS_NETWORK must be "testnet" (the default) or "mainnet". ProofStamp refuses to start on anything else.');
   }
 
   const binRaw = env.ZOTS_BIN?.trim();
@@ -63,6 +81,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new ConfigError("PORT must be a whole number from 1 to 65535.");
 
   return {
+    network,
+    simulate: env.PROOFSTAMP_SIMULATE === "true",
     zotsBin,
     seedConfigured: typeof env.ZOTS_SEED === "string" && env.ZOTS_SEED.trim().length > 0,
     liveVerifyEnabled: env.PROOFSTAMP_ENABLE_LIVE_VERIFY === "true",

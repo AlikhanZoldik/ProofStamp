@@ -6,7 +6,9 @@ import { loadConfig, type AppConfig } from "./config.js";
 import { SerialQueue } from "./jobs/serialQueue.js";
 import { StampJobs } from "./jobs/stampJobs.js";
 import type { StampResult, Stamper } from "./services/stamp.js";
-import type { Verifier } from "./services/verify.js";
+import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
+import { createStamper } from "./services/stamp.js";
+import { createVerifier, type Verifier } from "./services/verify.js";
 
 const HASH = "a".repeat(64);
 const OTHER = "b".repeat(64);
@@ -27,10 +29,12 @@ interface Setup {
   stamper?: Stamper;
   verifier?: Verifier;
   binFound?: boolean;
+  config?: AppConfig;
+  zotsVersion?: () => string | null;
 }
 
-async function start({ env = {}, stamper, verifier, binFound = true }: Setup = {}) {
-  const config: AppConfig = loadConfig({ ZOTS_BIN: BIN, ZOTS_SEED: SEED_PLACEHOLDER, ...env });
+async function start({ env = {}, stamper, verifier, binFound = true, config: given, zotsVersion }: Setup = {}) {
+  const config: AppConfig = given ?? loadConfig({ ZOTS_BIN: BIN, ZOTS_SEED: SEED_PLACEHOLDER, ...env });
   const stamp = stamper ?? (async (): Promise<StampResult> => ({ ok: true, proof: confirmedProof as never }));
   const verify = verifier ?? vi.fn<Verifier>(async () => "valid");
   const app = createApp({
@@ -38,6 +42,7 @@ async function start({ env = {}, stamper, verifier, binFound = true }: Setup = {
     stampJobs: new StampJobs(stamp, new SerialQueue()),
     verifier: verify,
     binaryExists: () => binFound,
+    zotsVersion,
   });
   server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server!.once("listening", resolve));
@@ -50,13 +55,15 @@ async function start({ env = {}, stamper, verifier, binFound = true }: Setup = {
 
 describe("GET /api/health", () => {
   it("returns readiness booleans and never the seed or binary path", async () => {
-    const { base } = await start();
+    const { base } = await start({ zotsVersion: () => "0.1.1" });
     const res = await fetch(`${base}/api/health`);
     const text = await res.text();
     expect(res.status).toBe(200);
     expect(JSON.parse(text)).toEqual({
       status: "ok",
       network: "testnet",
+      simulated: false,
+      zotsVersion: "0.1.1",
       zotsBinaryFound: true,
       seedConfigured: true,
       stampReady: true,
@@ -277,5 +284,98 @@ describe("POST /api/verify", () => {
     const text = await (await post("/api/verify", { proof: confirmedProof, fileHash: HASH })).text();
     expect(JSON.parse(text).status).toBe("error");
     expect(text).not.toContain("boom");
+  });
+});
+
+describe("simulated receipts on a real server", () => {
+  it.each([["gate on", { PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" }], ["gate off", {}]])("answers not_found without running zots (%s)", async (_l, env) => {
+    const { post, verify } = await start({ env });
+    const proof = { ...confirmedProof, attestations: [{ ...attestation, txid: "5151515151515151" + "0".repeat(48) }] };
+    const body = await (await post("/api/verify", { proof, fileHash: HASH })).json();
+    expect(body).toMatchObject({ status: "not_found" });
+    expect(body.message).toContain("simulation mode");
+    expect(body.simulated).toBeUndefined();
+    expect(verify).not.toHaveBeenCalled();
+  });
+});
+
+describe("mainnet configuration", () => {
+  const mainnetEnv = { ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" };
+
+  it("reports mainnet in health", async () => {
+    const { base } = await start({ env: mainnetEnv });
+    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({ network: "mainnet", simulated: false });
+  });
+
+  it("rejects a testnet receipt with invalid_proof before running zots", async () => {
+    const { post, verify } = await start({ env: mainnetEnv });
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH });
+    expect(res.status).toBe(400);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("checks a mainnet receipt", async () => {
+    const { post, verify } = await start({ env: mainnetEnv });
+    const proof = { ...confirmedProof, attestations: [{ ...attestation, network: "mainnet" }] };
+    expect(await (await post("/api/verify", { proof, fileHash: HASH })).json()).toMatchObject({
+      status: "valid",
+      recorded: { network: "mainnet" },
+    });
+    expect(verify).toHaveBeenCalledOnce();
+  });
+});
+
+describe("simulation mode, end to end through the fake zots", () => {
+  async function startSimulated() {
+    // No ZOTS_BIN, no seed: simulation needs neither and must not look for them.
+    const base = loadConfig({ PROOFSTAMP_SIMULATE: "true" });
+    const config = { ...base, zotsBin: SIMULATED_BIN };
+    const run = createSimulatedZots({ network: "testnet", stampDelayMs: 5, verifyDelayMs: 1 });
+    return start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run) });
+  }
+
+  async function stampAndWait(base: string, post: (p: string, b: unknown) => Promise<Response>, hash: string) {
+    const created = (await (await post("/api/stamp", { hash })).json()) as { jobId: string; simulated?: boolean };
+    expect(created.simulated).toBe(true);
+    let job: { status: string; proof?: { attestations: { txid: string }[] }; simulated?: boolean } = { status: "pending" };
+    for (let i = 0; i < 50 && job.status !== "succeeded"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      job = await (await fetch(`${base}/api/stamp/${created.jobId}`)).json();
+    }
+    return job;
+  }
+
+  it("marks health as simulated and ready without zots or a seed", async () => {
+    const { base } = await startSimulated();
+    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({
+      simulated: true,
+      stampReady: true,
+      zotsBinaryFound: false,
+      seedConfigured: false,
+    });
+  });
+
+  it("stamps, then verifies the receipt as valid, with every response marked simulated", async () => {
+    const { base, post } = await startSimulated();
+    const job = await stampAndWait(base, post, HASH);
+    expect(job).toMatchObject({ status: "succeeded", simulated: true });
+    expect(job.proof?.attestations[0]?.txid.startsWith("5151515151515151")).toBe(true);
+
+    const res = await post("/api/verify", { proof: job.proof, fileHash: HASH });
+    const body = await res.json();
+    expect(body).toMatchObject({ status: "valid", simulated: true });
+    expect(body.message).toContain("SIMULATED");
+  });
+
+  it("says modified for a different file and not_found for a receipt it never issued", async () => {
+    const { post } = await startSimulated();
+    expect(await (await post("/api/verify", { proof: confirmedProof, fileHash: OTHER })).json()).toMatchObject({
+      status: "modified",
+      simulated: true,
+    });
+    expect(await (await post("/api/verify", { proof: confirmedProof, fileHash: HASH })).json()).toMatchObject({
+      status: "not_found",
+      simulated: true,
+    });
   });
 });

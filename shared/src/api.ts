@@ -1,4 +1,5 @@
 /** API shapes shared by the server and the browser client. */
+import type { ZcashNetwork } from "./network.js";
 import type { Attestation, ZotsProof } from "./proof.js";
 
 /**
@@ -22,6 +23,8 @@ export interface StampJobResponse {
   errorCode?: StampErrorCode;
   /** For `incomplete` only: the transaction ID zots printed before it stopped. */
   txid?: string;
+  /** Present and true when the server runs in simulation mode: nothing real happened. */
+  simulated?: true;
 }
 
 export type StampErrorCode =
@@ -50,11 +53,17 @@ export interface VerifyResponse {
   /** Present only for `valid`. All values are recorded in the proof, not verified by zots. */
   recorded?: Pick<Attestation, "network" | "txid" | "block_height" | "block_time">;
   errors?: string[];
+  /** Present and true when the server runs in simulation mode: nothing was checked on-chain. */
+  simulated?: true;
 }
 
 export interface HealthResponse {
   status: "ok";
-  network: "testnet";
+  network: ZcashNetwork;
+  /** Simulation mode: a fake zots inside the server; no transactions, no wallet. */
+  simulated: boolean;
+  /** `zots --version`, "simulated", or null when unknown. */
+  zotsVersion: string | null;
   zotsBinaryFound: boolean;
   seedConfigured: boolean;
   stampReady: boolean;

@@ -18,6 +18,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StampErrorCode } from "../../../shared/src/api.js";
+import type { ZcashNetwork } from "../../../shared/src/network.js";
 import { MAX_PROOF_BYTES, parseProofText, type ZotsProof } from "../../../shared/src/proof.js";
 import type { AppConfig } from "../config.js";
 import { cleanOutput } from "./verifyOutput.js";
@@ -31,8 +32,8 @@ export type Stamper = (hash: string) => Promise<StampResult>;
 
 type ProofRead = { ok: true; proof: ZotsProof } | { ok: false; error: string };
 
-/** Read the proof zots wrote and check it is a confirmed testnet proof for `expectedHash`. */
-export async function readStampProof(path: string, expectedHash: string): Promise<ProofRead> {
+/** Read the proof zots wrote and check it is a confirmed proof on `network` for `expectedHash`. */
+export async function readStampProof(path: string, expectedHash: string, network: ZcashNetwork = "testnet"): Promise<ProofRead> {
   let size: number;
   try {
     size = (await stat(path)).size;
@@ -41,7 +42,7 @@ export async function readStampProof(path: string, expectedHash: string): Promis
   }
   if (size > MAX_PROOF_BYTES) return { ok: false, error: "zots wrote a proof file that is too large to be valid." };
 
-  const check = parseProofText(await readFile(path, "utf8"));
+  const check = parseProofText(await readFile(path, "utf8"), network);
   if (!check.ok) return { ok: false, error: "zots wrote a proof that failed validation." };
   if (check.state !== "confirmed") return { ok: false, error: "zots wrote a proof without an attestation." };
   if (check.proof.hash !== expectedHash) return { ok: false, error: "zots wrote a proof for a different hash." };
@@ -97,11 +98,11 @@ export function createStamper(config: AppConfig, run: ZotsRunner): Stamper {
       const result = await run(
         config.zotsBin,
         ["stamp", "--hash", hash, "--hash-algorithm", "sha256", "--output", output],
-        { timeoutMs: config.stampTimeoutMs, maxOutputBytes: config.maxOutputBytes },
+        { timeoutMs: config.stampTimeoutMs, maxOutputBytes: config.maxOutputBytes, network: config.network },
       );
       if (result.exitCode !== 0 || result.timedOut || result.truncated || result.spawnFailed) return failedRun(result);
 
-      const read = await readStampProof(output, hash);
+      const read = await readStampProof(output, hash, config.network);
       if (read.ok) return read;
       const txid = extractBroadcastTxid(result.stdout);
       return txid

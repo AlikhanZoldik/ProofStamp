@@ -2,7 +2,7 @@
  * The only place that spawns zots.
  *
  * - `execFile` with an argument array; never a shell or a command string.
- * - Child env = inherited env + NO_COLOR=1 + ZOTS_NETWORK=testnet. zots needs
+ * - Child env = inherited env + NO_COLOR=1 + ZOTS_NETWORK=<configured network>. zots needs
  *   ZOTS_SEED and the rest of its config from the inherited env.
  * - stdout and stderr are returned to the caller for classification only. They
  *   are never logged and never sent to API clients. stderr carries tracing logs
@@ -10,6 +10,7 @@
  * - Never log the child environment or the arguments' surroundings beyond what is here.
  */
 import { execFile } from "node:child_process";
+import type { ZcashNetwork } from "../../../shared/src/network.js";
 
 export interface ZotsRunResult {
   /** Process exit code, or null if it did not exit normally. */
@@ -27,6 +28,8 @@ export interface ZotsRunResult {
 export interface RunOptions {
   timeoutMs: number;
   maxOutputBytes: number;
+  /** Passed to zots as ZOTS_NETWORK. Defaults to testnet. */
+  network?: ZcashNetwork;
 }
 
 export type ZotsRunner = (bin: string, args: string[], options: RunOptions) => Promise<ZotsRunResult>;
@@ -39,7 +42,7 @@ export const runZots: ZotsRunner = (bin, args, options) =>
       {
         timeout: options.timeoutMs,
         maxBuffer: options.maxOutputBytes,
-        env: { ...process.env, NO_COLOR: "1", ZOTS_NETWORK: "testnet" },
+        env: { ...process.env, NO_COLOR: "1", ZOTS_NETWORK: options.network ?? "testnet" },
         windowsHide: true,
         encoding: "utf8",
         shell: false,

@@ -33,7 +33,7 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
       return setProof({ file, readError: `This file is ${formatBytes(file.size)}; a .zots proof is well under ${formatBytes(MAX_PROOF_BYTES)}.` });
     }
     try {
-      setProof({ file, check: parseProofText(await file.text()) });
+      setProof({ file, check: parseProofText(await file.text(), health?.network ?? "testnet") });
     } catch {
       setProof({ file, readError: "The proof file could not be read. Try choosing it again." });
     }

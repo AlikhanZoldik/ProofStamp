@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build a small weekend-hackathon web app in the Records & Verification track. The app lets a user timestamp a document hash on Zcash testnet and verify a `.zots` proof. The browser computes SHA-256; document bytes must never be uploaded. Reuse the upstream zOpenTimestamps CLI (`zots`) instead of implementing Zcash transaction logic.
+Build a small weekend-hackathon web app in the Records & Verification track. The app lets a user timestamp a document hash on Zcash (testnet by default; mainnet only behind an explicit opt-in) and verify a `.zots` proof. The browser computes SHA-256; document bytes must never be uploaded. Reuse the upstream zOpenTimestamps CLI (`zots`) instead of implementing Zcash transaction logic.
 
 The upstream source checkout currently lives in `zopentimestamps/` for inspection. It is a separate Git repository and is a reference checkout, not the ProofStamp application. Do not modify or commit upstream files unless explicitly asked.
 
@@ -45,7 +45,7 @@ Keep CLI invocation, proof parsing, validation, and job state in small server mo
 - Proof JSON as written by the CLI: `{ version: 1, hash, hash_algorithm, attestations: [{ network, txid, block_height, block_time, memo_offset }] }`. `hash_algorithm` is always serialized; `network` is a `mainnet`/`testnet` enum; `txid` is lowercase hex in display byte order; `block_height`/`block_time` are `u32`, `memo_offset` is `u16` (written as `0`). The CLI verifies only `attestations[0]` and ignores the rest.
 - `zots info <PROOF>` prints proof fields in text. `zots wallet` supports `sync`, `balance`, `address`, and `info` (not a `height` subcommand).
 - Stamp uses `--hash`, `--output`, `--hash-algorithm`, `--no-wait`; verification takes the proof as a positional argument and optional `--file`.
-- Source config reads `ZOTS_SEED` (required), `ZOTS_NETWORK` (defaults to testnet), `ZOTS_LIGHTWALLETD`, `ZOTS_BIRTHDAY_HEIGHT`, and `ZOTS_DATA_DIR`. The source README warns this is experimental and unaudited; use testnet only.
+- Source config reads `ZOTS_SEED` (required), `ZOTS_NETWORK` (defaults to testnet), `ZOTS_LIGHTWALLETD`, `ZOTS_BIRTHDAY_HEIGHT`, and `ZOTS_DATA_DIR`. The source README warns this is experimental and unaudited; use testnet for development and demos (mainnet needs the explicit opt-in described under Security).
 
 ## Verify contract (until zots has a machine-readable mode)
 
@@ -55,7 +55,7 @@ Keep CLI invocation, proof parsing, validation, and job state in small server mo
 - `version === 1`; `hash_algorithm === "sha256"` (the browser hashes with SHA-256, so `blake3` is rejected).
 - `hash` matches `^[0-9a-f]{64}$`.
 - `attestations` has **exactly one** entry. Zero entries returns `pending` without spawning zots (the MVP never creates such proofs). More than one is rejected as `invalid_proof`: zots checks only the first, so any others would be shown unverified.
-- `network === "testnet"`; `txid` matches `^[0-9a-f]{64}$`.
+- `network` equals the server's configured network (`testnet` by default); `txid` matches `^[0-9a-f]{64}$`.
 - `block_height` is an integer in `1..4294967295`, `block_time` an integer in `0..4294967295`, `memo_offset` an integer in `0..65535`. No floats, strings or negatives.
 - No string contains control characters (C0, DEL, C1). The regexes above already exclude them; keep the check as a guard.
 
@@ -93,7 +93,8 @@ Keep job state in memory for the hackathon MVP and document that jobs disappear 
 
 ## Security and privacy rules
 
-- Testnet only. Refuse startup if `ZOTS_NETWORK` is set to anything other than `testnet`.
+- Testnet by default. `ZOTS_NETWORK=mainnet` is accepted only together with `PROOFSTAMP_ALLOW_MAINNET=true` (real ZEC is spent); any other value refuses startup. The runner passes the configured network to zots as `ZOTS_NETWORK`, and proofs for another network are `invalid_proof`. Development and demos stay on testnet.
+- Simulation mode (`PROOFSTAMP_SIMULATE=true`, off by default) swaps the zots binary for the in-process fake in `server/src/services/simulatedZots.ts`. It spawns nothing and uses no wallet. Every API response carries `simulated: true`, simulated txids start with `5151515151515151`, and the UI must show a prominent SIMULATED marker. Simulated output is ours, so it bypasses the live-verify gate; it never counts as the real-output fixture of verify contract step 7.
 - Never print, log, return, commit, or include `ZOTS_SEED` or keys in errors, diagnostics, screenshots, or test fixtures.
 - Keep `.env` ignored; commit only `.env.example` with variable names and safe placeholder values. Never read `.env` into agent context.
 - `.claude/settings.json` denies the Read tool on secret env filenames (`.env`, `.env.local`, `.env.development`, `.env.production`, `.env.prod`, `.env.test`, `.env.staging`, `.env.backup`, `.env.bak`, `.env.old`, `.env.save`, `.env.*.local`, `.env.*.bak`, `.env.*.backup`), both at the root and in subfolders. `.env.example` stays readable. These rules do **not** stop shell commands from reading files. Never use Bash or PowerShell (`cat`, `type`, `Get-Content`, `env`, `printenv`, `set`, `Get-ChildItem Env:`, `$env:…`) to print env files or environment values.

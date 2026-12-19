@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import type { ApiError, ApiErrorCode, HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
 import { isSha256Hex } from "../../../shared/src/hash.js";
+import { isSimulatedTxid } from "../../../shared/src/network.js";
 import { validateProof } from "../../../shared/src/proof.js";
 import type { AppConfig } from "../config.js";
 import type { StampJobs } from "../jobs/stampJobs.js";
@@ -14,6 +15,8 @@ export interface ApiDeps {
   stampJobs: StampJobs;
   verifier: Verifier;
   binaryExists: (path: string | null) => boolean;
+  /** Last known `zots --version` (or "simulated"); null when unknown. */
+  zotsVersion?: () => string | null;
 }
 
 function sendError(res: Response, status: number, error: ApiErrorCode, message: string, extra: Partial<ApiError> = {}) {
@@ -56,16 +59,23 @@ export function createApiRouter(deps: ApiDeps): Router {
   const stampLimiter = new RateLimiter(config.stampRateLimit);
   const verifyLimiter = new RateLimiter(config.verifyRateLimit);
 
-  const stampReady = () => deps.binaryExists(config.zotsBin) && config.seedConfigured;
+  const stampReady = () => config.simulate || (deps.binaryExists(config.zotsBin) && config.seedConfigured);
+  // Simulated output is produced by our own fake zots, so the real-output gate does not apply.
+  const onChainCheckEnabled = () => config.simulate || config.liveVerifyEnabled;
+  const mark = config.simulate ? ({ simulated: true } as const) : {};
+  const reply = (res: Response, body: VerifyResponse, httpStatus = 200) => verifyReply(res, { ...body, ...mark }, httpStatus);
+  const where = `Zcash ${config.network}${config.simulate ? " (simulated)" : ""}`;
 
   router.get("/health", (_req, res) => {
     const zotsBinaryFound = deps.binaryExists(config.zotsBin);
     const body: HealthResponse = {
       status: "ok",
-      network: "testnet",
+      network: config.network,
+      simulated: config.simulate,
+      zotsVersion: deps.zotsVersion?.() ?? null,
       zotsBinaryFound,
       seedConfigured: config.seedConfigured,
-      stampReady: zotsBinaryFound && config.seedConfigured,
+      stampReady: stampReady(),
       liveVerifyEnabled: config.liveVerifyEnabled,
     };
     res.json(body);
@@ -94,7 +104,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       return sendError(res, 503, "busy", "Several stamps are already in progress on this server. Wait a few minutes and try again.");
     }
     logEvent("stamp", "queued", { job: created.job.jobId });
-    res.status(202).json({ jobId: created.job.jobId, status: created.job.status });
+    res.status(202).json({ jobId: created.job.jobId, status: created.job.status, ...mark });
   });
 
   router.get("/stamp/:id", (req, res) => {
@@ -103,7 +113,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (!job) {
       return sendError(res, 404, "job_not_found", "No stamp job with this ID. Jobs are kept in memory and are lost when the server restarts.");
     }
-    res.json(job);
+    res.json({ ...job, ...mark });
   });
 
   router.post("/verify", async (req, res) => {
@@ -115,18 +125,25 @@ export function createApiRouter(deps: ApiDeps): Router {
       return sendError(res, 400, "invalid_hash", "fileHash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
     }
 
-    const check = validateProof(body.proof);
+    const check = validateProof(body.proof, config.network);
     if (!check.ok) {
-      return verifyReply(res, { status: "invalid_proof", message: "This is not a valid ProofStamp .zots proof.", errors: check.errors }, 400);
+      return reply(res, { status: "invalid_proof", message: "This is not a valid ProofStamp .zots proof.", errors: check.errors }, 400);
     }
     if (check.proof.hash !== body.fileHash) {
-      return verifyReply(res, { status: "modified", message: "The file does not match the proof. It has changed since it was stamped, or it is a different file." });
+      return reply(res, { status: "modified", message: "The file does not match the proof. It has changed since it was stamped, or it is a different file." });
     }
     if (check.state === "pending") {
-      return verifyReply(res, { status: "pending", message: "This proof has no attestation yet, so there is nothing to check on-chain." });
+      return reply(res, { status: "pending", message: "This proof has no attestation yet, so there is nothing to check on-chain." });
     }
-    if (!config.liveVerifyEnabled) {
-      return verifyReply(res, {
+    if (!config.simulate && isSimulatedTxid(check.attestation.txid)) {
+      // A receipt from a ProofStamp server in simulation mode: its transaction never existed.
+      return reply(res, {
+        status: "not_found",
+        message: "This receipt was made by a ProofStamp server in simulation mode. Its transaction never existed on any chain.",
+      });
+    }
+    if (!onChainCheckEnabled()) {
+      return reply(res, {
         status: "verification_not_ready",
         message:
           "The file matches the proof's hash. On-chain checking is switched off on this server until its zots output parser has been confirmed against real CLI output.",
@@ -146,20 +163,22 @@ export function createApiRouter(deps: ApiDeps): Router {
     const { network, txid, block_height, block_time } = check.attestation;
     switch (outcome) {
       case "valid":
-        return verifyReply(res, {
+        return reply(res, {
           status: "valid",
-          message: "zots found this hash in the transaction's memo on Zcash testnet.",
+          message: config.simulate
+            ? "SIMULATED: the fake zots found this hash in its pretend transaction. Nothing was checked on a real chain."
+            : `zots found this hash in the transaction's memo on ${where}.`,
           recorded: { network, txid, block_height, block_time },
         });
       case "not_found":
-        return verifyReply(res, { status: "not_found", message: "The transaction in this proof was not found on Zcash testnet." });
+        return reply(res, { status: "not_found", message: `The transaction in this proof was not found on ${where}.` });
       case "cannot_verify":
-        return verifyReply(res, {
+        return reply(res, {
           status: "cannot_verify",
           message: "This server's wallet cannot read the transaction. The proof was probably issued by a different ProofStamp server; verify it there.",
         });
       default:
-        return verifyReply(res, { status: "error", message: "Verification did not give a clear result. The proof is not confirmed as valid." });
+        return reply(res, { status: "error", message: "Verification did not give a clear result. The proof is not confirmed as valid." });
     }
   });
 

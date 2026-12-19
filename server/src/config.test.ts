@@ -16,8 +16,22 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ZOTS_NETWORK: "testnet" })).not.toThrow();
   });
 
-  it.each(["mainnet", "Testnet", "main"])("refuses to start with ZOTS_NETWORK=%s", (network) => {
+  it.each(["Testnet", "main", "MAINNET", "regtest"])("refuses to start with ZOTS_NETWORK=%s", (network) => {
     expect(() => loadConfig({ ZOTS_NETWORK: network })).toThrow(ConfigError);
+  });
+
+  it("refuses mainnet unless PROOFSTAMP_ALLOW_MAINNET is exactly true", () => {
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "1" })).toThrow(ConfigError);
+    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("mainnet");
+    expect(loadConfig({}).network).toBe("testnet");
+    expect(loadConfig({ PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("testnet");
+  });
+
+  it("enables simulation only for the exact value true", () => {
+    expect(loadConfig({}).simulate).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_SIMULATE: "yes" }).simulate).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_SIMULATE: "true" }).simulate).toBe(true);
   });
 
   it("does not include the network value in the error", () => {

@@ -5,7 +5,12 @@ import { SerialQueue } from "./jobs/serialQueue.js";
 import { StampJobs } from "./jobs/stampJobs.js";
 import { createStamper } from "./services/stamp.js";
 import { createVerifier } from "./services/verify.js";
+import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
+import { ZotsVersionProbe } from "./services/zotsVersion.js";
 import { runZots } from "./services/zotsRunner.js";
+
+/** How long a simulated stamp "waits for a block": long enough to see the progress UI. */
+const SIMULATED_STAMP_DELAY_MS = 8_000;
 
 let config: AppConfig;
 try {
@@ -18,21 +23,32 @@ try {
   throw error;
 }
 
+// In simulation mode the fake zots replaces the binary; nothing is ever spawned.
+const run = config.simulate ? createSimulatedZots({ network: config.network, stampDelayMs: SIMULATED_STAMP_DELAY_MS }) : runZots;
+const zotsConfig: AppConfig = config.simulate ? { ...config, zotsBin: SIMULATED_BIN } : config;
+const version = new ZotsVersionProbe(config.simulate || binaryExists(config.zotsBin) ? zotsConfig.zotsBin : null, run);
+void version.refresh();
+
 const queue = new SerialQueue();
-const stamper = createStamper(config, runZots);
-const verifier = createVerifier(config, runZots);
+const stamper = createStamper(zotsConfig, run);
+const verifier = createVerifier(zotsConfig, run);
 const app = createApp({
   config,
   stampJobs: new StampJobs(stamper, queue),
   verifier: (proof) => queue.run(() => verifier(proof)),
   binaryExists,
+  zotsVersion: () => version.current(),
   staticDir: resolve(process.cwd(), "dist/client"),
 });
 
 const server = app.listen(config.port, config.host, () => {
   // Readiness booleans only, never paths or values.
   const found = binaryExists(config.zotsBin);
-  console.info(`ProofStamp listening on http://${config.host}:${config.port} (testnet)`);
+  console.info(`ProofStamp listening on http://${config.host}:${config.port} (${config.network})`);
+  if (config.simulate) {
+    console.info("  SIMULATION MODE: a fake zots runs inside the server. No transactions are made and no wallet is used.");
+  }
+  if (config.network === "mainnet" && !config.simulate) console.info("  MAINNET: every stamp spends real ZEC.");
   console.info(
     `  zots binary found: ${found} | seed configured: ${config.seedConfigured} | live verify: ${config.liveVerifyEnabled ? "enabled" : "disabled (verification_not_ready)"}`,
   );
