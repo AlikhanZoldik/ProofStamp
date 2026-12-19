@@ -1,0 +1,73 @@
+/**
+ * Server configuration from environment variables.
+ *
+ * Never log, return or include any environment value in errors. Only booleans
+ * derived from it ("is the seed configured?") ever leave this module.
+ */
+import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
+
+export interface AppConfig {
+  /** Absolute path to the zots binary, or null when ZOTS_BIN is unset. */
+  zotsBin: string | null;
+  seedConfigured: boolean;
+  /**
+   * Gate for on-chain verification. Defaults to false. Enable it only after a real
+   * `zots verify` output has been captured, sanitized and covered by a fixture test
+   * (CLAUDE.md, verify contract step 7). While it is false, /api/verify answers
+   * `verification_not_ready` instead of running zots.
+   */
+  liveVerifyEnabled: boolean;
+  host: string;
+  port: number;
+  /** zots stamp polls up to 10 x 30 s after syncing, so allow well over 5 minutes. */
+  stampTimeoutMs: number;
+  verifyTimeoutMs: number;
+  /** Cap on captured stdout. Larger output counts as truncated, so the result is an error. */
+  maxOutputBytes: number;
+}
+
+export class ConfigError extends Error {}
+
+type Env = Record<string, string | undefined>;
+
+export function loadConfig(env: Env = process.env): AppConfig {
+  const network = env.ZOTS_NETWORK;
+  if (network !== undefined && network !== "" && network !== "testnet") {
+    throw new ConfigError(
+      'ZOTS_NETWORK must be "testnet" or unset. ProofStamp refuses to start on any other network.',
+    );
+  }
+
+  const binRaw = env.ZOTS_BIN?.trim();
+  let zotsBin: string | null = null;
+  if (binRaw) {
+    if (!isAbsolute(binRaw)) throw new ConfigError("ZOTS_BIN must be an absolute path to the zots binary.");
+    zotsBin = binRaw;
+  }
+
+  const portRaw = env.PORT?.trim();
+  const port = portRaw ? Number(portRaw) : 8787;
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new ConfigError("PORT must be a whole number from 1 to 65535.");
+
+  return {
+    zotsBin,
+    seedConfigured: typeof env.ZOTS_SEED === "string" && env.ZOTS_SEED.trim().length > 0,
+    liveVerifyEnabled: env.PROOFSTAMP_ENABLE_LIVE_VERIFY === "true",
+    host: env.HOST?.trim() || "127.0.0.1",
+    port,
+    stampTimeoutMs: 15 * 60_000,
+    verifyTimeoutMs: 3 * 60_000,
+    maxOutputBytes: 256 * 1024,
+  };
+}
+
+/** True when the configured path exists and is a regular file. Never throws. */
+export function binaryExists(path: string | null): boolean {
+  if (!path) return false;
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}

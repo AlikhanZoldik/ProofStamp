@@ -8,8 +8,9 @@
 tmp/
 data/
 
-# Per-user Claude Code settings
+# Per-user Claude Code settings and Playwright MCP artifacts
 .claude/settings.local.json
+.playwright-mcp/
 
 node_modules/
 dist/

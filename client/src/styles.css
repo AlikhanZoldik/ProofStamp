@@ -1,0 +1,577 @@
+/*
+  ProofStamp: ink on paper, with a Zcash-yellow seal as the one loud element.
+  System fonts only: no external font requests.
+*/
+:root {
+  --paper: #f6f7f4;
+  --sheet: #ffffff;
+  --ink: #1b2333;
+  --ink-soft: #4e5868;
+  --rule: #d3d7dd;
+  --zec: #f4b728;
+  --zec-deep: #b88300;
+  --warn-bg: #fdf3d3;
+  --alert: #a3322b;
+  --alert-bg: #fbecea;
+
+  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --step-0: 1.0625rem;
+  --step-1: 1.25rem;
+  --step-2: 1.5rem;
+  --step-3: clamp(2rem, 1.4rem + 3vw, 3rem);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  font-kerning: normal;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ol,
+ul,
+figure {
+  margin: 0;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--zec);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--ink);
+  border-radius: 2px;
+}
+
+/* Page frame */
+.page {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 3rem;
+}
+
+.masthead {
+  display: grid;
+  gap: 1rem;
+  padding-bottom: 2rem;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  font-size: var(--step-1);
+  letter-spacing: 0.01em;
+}
+
+.wordmark-seal {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--zec);
+  box-shadow: inset 0 0 0 3px var(--zec), inset 0 0 0 4.5px var(--ink);
+}
+
+.headline {
+  font-size: var(--step-3);
+  line-height: 1.12;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  max-width: 20ch;
+  text-wrap: balance;
+}
+
+.lede {
+  max-width: 62ch;
+  color: var(--ink-soft);
+  font-size: 1.125rem;
+  line-height: 1.65;
+}
+
+.network-flag {
+  justify-self: start;
+  padding: 0.3rem 0.75rem;
+  border-left: 4px solid var(--zec);
+  background: var(--sheet);
+  font-size: 0.95rem;
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--step-1);
+  padding: 0.6rem 0.9rem 0.7rem;
+  border-bottom: 4px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--zec);
+}
+
+.panel {
+  padding-top: 1.75rem;
+}
+
+.panel-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+/* The stamp flow is a real sequence, so its steps are numbered. */
+.steps {
+  list-style: none;
+  padding: 0;
+  counter-reset: step;
+  display: grid;
+  gap: 2rem;
+}
+
+.step {
+  counter-increment: step;
+  position: relative;
+  padding-left: 3rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  justify-items: start;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0.05rem;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.95rem;
+  font-variant-numeric: lining-nums;
+}
+
+.step > * {
+  max-width: 100%;
+}
+
+.step-title {
+  font-size: var(--step-2);
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+/* Fields */
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.field-label {
+  font-weight: 700;
+}
+
+.field-hint {
+  color: var(--ink-soft);
+  font-size: 0.97rem;
+  max-width: 60ch;
+}
+
+.field-input {
+  font: inherit;
+  font-size: 0.97rem;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink-soft);
+}
+
+.field-input::file-selector-button {
+  font: inherit;
+  margin-right: 0.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.field-input:disabled::file-selector-button {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.field-file {
+  overflow-wrap: anywhere;
+}
+
+.field-filename {
+  font-weight: 600;
+}
+
+.field-size {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+}
+
+@media (min-width: 44rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Digest: the fingerprint set like a ledger line */
+.digest {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.digest-label {
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.digest-value {
+  display: grid;
+  justify-content: start;
+  padding: 0.75rem 1rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--ink);
+  border-radius: 2px;
+  font-size: clamp(0.85rem, 0.7rem + 0.8vw, 1.05rem);
+  line-height: 1.55;
+  letter-spacing: 0.03em;
+  white-space: pre;
+}
+
+.compare {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Buttons */
+.button {
+  appearance: none;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.65rem 1.2rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  justify-self: start;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--paper);
+}
+
+.button-primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.button-primary:hover:not(:disabled) {
+  background: #2c3850;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Notes and messages */
+.note {
+  max-width: 62ch;
+  font-size: 0.98rem;
+}
+
+.note-quiet {
+  color: var(--ink-soft);
+}
+
+.note-warn {
+  padding: 0.6rem 0.85rem;
+  background: var(--warn-bg);
+  border-left: 4px solid var(--zec-deep);
+}
+
+.note-error {
+  padding: 0.6rem 0.85rem;
+  background: var(--alert-bg);
+  border-left: 4px solid var(--alert);
+  color: var(--alert);
+}
+
+.error-list {
+  margin-top: 0.35rem;
+  padding-left: 1.2rem;
+}
+
+.progress {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.progress-bar {
+  width: min(22rem, 100%);
+  height: 0.5rem;
+  accent-color: var(--zec-deep);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono-break {
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+/* The receipt slip and its seal */
+.slip {
+  position: relative;
+  display: grid;
+  gap: 0.85rem;
+  justify-items: start;
+  width: 100%;
+  padding: 1.4rem 1.5rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+.slip-stamped {
+  border-color: var(--ink);
+  padding-right: 9rem;
+}
+
+.slip-alert {
+  border-color: var(--alert);
+  border-left-width: 6px;
+}
+
+.slip-title {
+  font-size: var(--step-2);
+  line-height: 1.25;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.seal {
+  position: absolute;
+  top: 1.1rem;
+  right: 1.1rem;
+  width: 7rem;
+  height: 7rem;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: var(--zec);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 5px var(--zec), inset 0 0 0 7px var(--ink), inset 0 0 0 11px var(--zec), inset 0 0 0 12px var(--ink);
+  transform: rotate(-9deg);
+  animation: seal-press 380ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.seal-text {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.seal-sub {
+  font-size: 0.85rem;
+}
+
+@keyframes seal-press {
+  from {
+    opacity: 0;
+    transform: rotate(-9deg) scale(1.35);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-9deg) scale(1);
+  }
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1.25rem;
+  width: 100%;
+}
+
+.facts dt {
+  color: var(--ink-soft);
+}
+
+.facts dd {
+  min-width: 0;
+}
+
+/* Explanations */
+.notes {
+  margin-top: 3.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 1.25rem;
+}
+
+.notes-heading {
+  font-size: var(--step-2);
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+.notes-list {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 62ch;
+}
+
+.notes-list dt {
+  font-weight: 700;
+  margin-top: 0.75rem;
+}
+
+.notes-list dt:first-child {
+  margin-top: 0;
+}
+
+.notes-list dd {
+  color: var(--ink-soft);
+}
+
+.footer {
+  margin-top: 3rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+@media (max-width: 36rem) {
+  .page {
+    padding-top: 1.75rem;
+  }
+
+  .tab {
+    flex: 1 1 0;
+    font-size: 1.05rem;
+    padding: 0.55rem 0.4rem 0.65rem;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .step {
+    padding-left: 2.6rem;
+  }
+
+  .slip {
+    padding: 1.2rem 1.1rem;
+  }
+
+  .slip-stamped {
+    padding-top: 6.6rem;
+    padding-right: 1.1rem;
+  }
+
+  .seal {
+    width: 5.25rem;
+    height: 5.25rem;
+    top: 0.9rem;
+    right: 0.9rem;
+  }
+
+  .seal-text {
+    font-size: 1rem;
+  }
+
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+
+  .facts dd + dt {
+    margin-top: 0.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seal {
+    animation: none;
+  }
+}

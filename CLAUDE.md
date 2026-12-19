@@ -125,4 +125,17 @@ cargo build --release -p zots-cli
 .\target\release\zots.exe verify --help
 ```
 
-Run ProofStamp's package scripts from the repository root once they exist. Do not claim tests passed unless they were run and their result was observed.
+ProofStamp scripts (run from the repository root):
+
+```powershell
+npm install
+npm test               # Vitest: shared/ and server/ tests
+npm run build          # tsc for server + shared, then tsc check and Vite build for the client
+npm run dev:server     # API on 127.0.0.1:8787, loads .env if present
+npm run dev:client     # Vite on :5173, proxies /api to the server
+npm start              # built server; also serves dist/client
+```
+
+Live verification gate: `PROOFSTAMP_ENABLE_LIVE_VERIFY` defaults to off, and `/api/verify` then returns `verification_not_ready` without running zots. Set it to exactly `true` only after verify contract step 7 is done: real output captured, sanitized, committed as a fixture under `server/src/services/__fixtures__/` with "real" in its name, and covered by a passing parser test. The existing fixtures there are synthetic.
+
+Do not claim tests passed unless they were run and their result was observed.
