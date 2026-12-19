@@ -6,6 +6,7 @@ import { StampJobs } from "./jobs/stampJobs.js";
 import { createStamper } from "./services/stamp.js";
 import { createVerifier } from "./services/verify.js";
 import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
+import { WalletProbe } from "./services/walletProbe.js";
 import { ZotsVersionProbe } from "./services/zotsVersion.js";
 import { runZots } from "./services/zotsRunner.js";
 
@@ -30,7 +31,21 @@ const version = new ZotsVersionProbe(config.simulate || binaryExists(config.zots
 void version.refresh();
 
 const queue = new SerialQueue();
-const stamper = createStamper(zotsConfig, run);
+// Checks with `zots wallet balance` (which syncs first) that the wallet can pay for a stamp.
+// Only for a real, configured zots; simulation has no wallet.
+const realZotsReady = !config.simulate && binaryExists(config.zotsBin) && config.seedConfigured;
+const wallet = realZotsReady
+  ? new WalletProbe({ bin: config.zotsBin!, run, network: config.network, enqueue: (task) => queue.run(task) })
+  : null;
+void wallet?.refresh();
+const baseStamper = createStamper(zotsConfig, run);
+const stamper: typeof baseStamper = async (hash) => {
+  try {
+    return await baseStamper(hash);
+  } finally {
+    wallet?.invalidate(); // A stamp spent funds: check again on the next health request.
+  }
+};
 const verifier = createVerifier(zotsConfig, run);
 const app = createApp({
   config,
@@ -38,6 +53,7 @@ const app = createApp({
   verifier: (proof) => queue.run(() => verifier(proof)),
   binaryExists,
   zotsVersion: () => version.current(),
+  wallet: () => wallet?.current() ?? "not_configured",
   staticDir: resolve(process.cwd(), "dist/client"),
 });
 

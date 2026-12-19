@@ -124,8 +124,8 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
 
       <Step n={2} state={step2} title={`Stamp it on Zcash ${network}`}>
         {health && !stampReady && (
-          <p className="note note-warn">
-            Stamping is not set up on this server: it needs the zots binary and a funded wallet. You can still fingerprint files and check receipts.
+          <p className="note note-warn" id="stamp-blocker" role="status">
+            {health.stampBlocker?.message ?? "Stamping is not available on this server right now."} You can still fingerprint files and check receipts.
           </p>
         )}
         <p className="step-text">
@@ -133,7 +133,14 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
             ? "Simulation mode: the server pretends to send a transaction and returns a receipt in a few seconds. Nothing is written to any chain."
             : `The server sends a shielded transaction with your fingerprint in its encrypted memo, then waits for the next block. This usually takes about five minutes.`}
         </p>
-        <button type="button" className="button button-stamp" disabled={hashed.state !== "ready" || busy || !stampReady || run.phase === "done"} onClick={startStamp}>
+        <button
+          type="button"
+          className="button button-stamp"
+          disabled={hashed.state !== "ready" || busy || !stampReady || run.phase === "done"}
+          aria-describedby={health && !stampReady ? "stamp-blocker" : undefined}
+          title={health && !stampReady ? health.stampBlocker?.message : undefined}
+          onClick={startStamp}
+        >
           {busy ? "Stamping…" : run.phase === "done" ? "Stamped" : simulated ? "Stamp (simulated)" : `Stamp on ${network}`}
         </button>
         <div aria-live="polite">

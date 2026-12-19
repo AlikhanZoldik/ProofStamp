@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import type { ApiError, ApiErrorCode, HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
+import type { ApiError, ApiErrorCode, HealthResponse, StampBlocker, VerifyResponse, WalletState } from "../../../shared/src/api.js";
 import { isSha256Hex } from "../../../shared/src/hash.js";
 import { isSimulatedTxid } from "../../../shared/src/network.js";
 import { validateProof } from "../../../shared/src/proof.js";
@@ -17,6 +17,8 @@ export interface ApiDeps {
   binaryExists: (path: string | null) => boolean;
   /** Last known `zots --version` (or "simulated"); null when unknown. */
   zotsVersion?: () => string | null;
+  /** Last wallet check (see WalletProbe). Consulted only when zots is configured and not simulated. */
+  wallet: () => WalletState;
 }
 
 function sendError(res: Response, status: number, error: ApiErrorCode, message: string, extra: Partial<ApiError> = {}) {
@@ -53,13 +55,40 @@ function verifyReply(res: Response, body: VerifyResponse, httpStatus = 200) {
 const NOT_CONFIGURED =
   "This server is missing zots configuration (ZOTS_BIN pointing to the zots binary, and ZOTS_SEED). See .env.example.";
 
+function walletBlocker(state: WalletState, network: string): StampBlocker | null {
+  switch (state) {
+    case "ready":
+    case "simulated":
+      return null;
+    case "checking":
+      return {
+        code: "wallet_checking",
+        message: "Checking the issuer wallet: zots is syncing it with the network. Stamping opens when the check finishes, usually within a few minutes of the server starting.",
+      };
+    case "low_balance":
+      return {
+        code: "wallet_low_balance",
+        message: `The issuer wallet has less than 0.0002 ZEC, the minimum zots needs for one stamp. The operator has to fund it with shielded ${network} ZEC.`,
+      };
+    case "unavailable":
+      return {
+        code: "wallet_unavailable",
+        message: "The issuer wallet could not be synced (lightwalletd unreachable or zots failed). Stamping stays off until a check succeeds; it is retried every minute.",
+      };
+    case "not_configured":
+      return { code: "not_configured", message: NOT_CONFIGURED };
+  }
+}
+
 export function createApiRouter(deps: ApiDeps): Router {
   const { config, stampJobs, verifier } = deps;
   const router = Router();
   const stampLimiter = new RateLimiter(config.stampRateLimit);
   const verifyLimiter = new RateLimiter(config.verifyRateLimit);
 
-  const stampReady = () => config.simulate || (deps.binaryExists(config.zotsBin) && config.seedConfigured);
+  const configured = () => config.simulate || (deps.binaryExists(config.zotsBin) && config.seedConfigured);
+  const walletState = (): WalletState => (config.simulate ? "simulated" : configured() ? deps.wallet() : "not_configured");
+  const stampBlocker = () => walletBlocker(walletState(), config.network);
   // Simulated output is produced by our own fake zots, so the real-output gate does not apply.
   const onChainCheckEnabled = () => config.simulate || config.liveVerifyEnabled;
   const mark = config.simulate ? ({ simulated: true } as const) : {};
@@ -68,6 +97,8 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   router.get("/health", (_req, res) => {
     const zotsBinaryFound = deps.binaryExists(config.zotsBin);
+    const wallet = walletState();
+    const blocker = walletBlocker(wallet, config.network);
     const body: HealthResponse = {
       status: "ok",
       network: config.network,
@@ -75,7 +106,9 @@ export function createApiRouter(deps: ApiDeps): Router {
       zotsVersion: deps.zotsVersion?.() ?? null,
       zotsBinaryFound,
       seedConfigured: config.seedConfigured,
-      stampReady: stampReady(),
+      stampReady: blocker === null,
+      wallet,
+      stampBlocker: blocker,
       liveVerifyEnabled: config.liveVerifyEnabled,
     };
     res.json(body);
@@ -89,7 +122,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (!isSha256Hex(body.hash)) {
       return sendError(res, 400, "invalid_hash", "The hash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
     }
-    if (!stampReady()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
+    const blocker = stampBlocker();
+    if (blocker) return sendError(res, 503, blocker.code === "not_configured" ? "not_configured" : "wallet_not_ready", blocker.message);
     // Duplicate and busy answers spend nothing, so they are checked before the per-IP limit.
     // The duplicate answer returns the existing job ID to anyone who knows the hash. Hashes are
     // not secret, so a job ID is no secret either: it only lets someone follow that stamp's status.
@@ -149,7 +183,8 @@ export function createApiRouter(deps: ApiDeps): Router {
           "The file matches the proof's hash. On-chain checking is switched off on this server until its zots output parser has been confirmed against real CLI output.",
       });
     }
-    if (!stampReady()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
+    // Checking spends nothing, so it needs a configured zots but not a funded or freshly synced wallet.
+    if (!configured()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
     if (!withinLimit(verifyLimiter, req, res, "verify")) return;
 
     let outcome;

@@ -66,9 +66,32 @@ export interface HealthResponse {
   zotsVersion: string | null;
   zotsBinaryFound: boolean;
   seedConfigured: boolean;
+  /** True only when zots is configured and the wallet check says it is synced and funded (always true when simulated). */
   stampReady: boolean;
+  /** Last result of `zots wallet balance`: a state code only, never the amount. */
+  wallet: WalletState;
+  /** Why stamping is off, for the UI; null when stampReady is true. */
+  stampBlocker: StampBlocker | null;
   /** True only after a real, sanitized `zots verify` fixture exists and the gate is enabled. */
   liveVerifyEnabled: boolean;
+}
+
+/**
+ * Issuer wallet, as `zots wallet balance` last reported it.
+ * - checking: the first check after start has not finished yet
+ * - ready: synced, and the total balance covers one stamp (zots 0.1.1 cannot report the shielded part on its own)
+ * - low_balance: synced, but below the 20000 zatoshis zots needs for a stamp
+ * - unavailable: the check failed (lightwalletd unreachable, zots error, unexpected output); retried every minute
+ * - not_configured: no zots binary or no seed, so nothing was checked
+ * - simulated: simulation mode, no wallet exists
+ */
+export type WalletState = "checking" | "ready" | "low_balance" | "unavailable" | "not_configured" | "simulated";
+
+export type StampBlockerCode = "not_configured" | "wallet_checking" | "wallet_low_balance" | "wallet_unavailable";
+
+export interface StampBlocker {
+  code: StampBlockerCode;
+  message: string;
 }
 
 /** Every error code the API sends in `ApiError.error`. */
@@ -81,6 +104,8 @@ export type ApiErrorCode =
   | "too_large"
   /** zots is not configured on this server. */
   | "not_configured"
+  /** The issuer wallet is not synced or not funded; see /api/health stampBlocker. */
+  | "wallet_not_ready"
   /** Too many stamp jobs are active on the server. */
   | "busy"
   /** This client sent too many requests; see `retryAfterSeconds`. */

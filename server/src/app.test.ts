@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WalletState } from "../../shared/src/api.js";
 import { createApp } from "./app.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { SerialQueue } from "./jobs/serialQueue.js";
@@ -31,9 +32,10 @@ interface Setup {
   binFound?: boolean;
   config?: AppConfig;
   zotsVersion?: () => string | null;
+  wallet?: () => WalletState;
 }
 
-async function start({ env = {}, stamper, verifier, binFound = true, config: given, zotsVersion }: Setup = {}) {
+async function start({ env = {}, stamper, verifier, binFound = true, config: given, zotsVersion, wallet = () => "ready" }: Setup = {}) {
   const config: AppConfig = given ?? loadConfig({ ZOTS_BIN: BIN, ZOTS_SEED: SEED_PLACEHOLDER, ...env });
   const stamp = stamper ?? (async (): Promise<StampResult> => ({ ok: true, proof: confirmedProof as never }));
   const verify = verifier ?? vi.fn<Verifier>(async () => "valid");
@@ -43,6 +45,7 @@ async function start({ env = {}, stamper, verifier, binFound = true, config: giv
     verifier: verify,
     binaryExists: () => binFound,
     zotsVersion,
+    wallet,
   });
   server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server!.once("listening", resolve));
@@ -67,6 +70,8 @@ describe("GET /api/health", () => {
       zotsBinaryFound: true,
       seedConfigured: true,
       stampReady: true,
+      wallet: "ready",
+      stampBlocker: null,
       liveVerifyEnabled: false,
     });
     expect(text).not.toContain(SEED_PLACEHOLDER);
@@ -195,6 +200,39 @@ describe("POST /api/stamp", () => {
     const res = await post("/api/stamp", { hash: HASH });
     expect(res.status).toBe(503);
     expect(stamper).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["checking", "wallet_checking"],
+    ["low_balance", "wallet_low_balance"],
+    ["unavailable", "wallet_unavailable"],
+  ] as const)("refuses to stamp while the wallet is %s, and health says why", async (state, code) => {
+    const stamper = vi.fn<Stamper>();
+    const { base, post } = await start({ stamper, wallet: () => state });
+    const health = await (await fetch(`${base}/api/health`)).json();
+    expect(health).toMatchObject({ stampReady: false, wallet: state, stampBlocker: { code } });
+    expect(typeof health.stampBlocker.message).toBe("string");
+    const res = await post("/api/stamp", { hash: HASH });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("wallet_not_ready");
+    expect(stamper).not.toHaveBeenCalled();
+  });
+
+  it.each(["checking", "low_balance", "unavailable"] as const)("still checks receipts while the wallet is %s", async (state) => {
+    const { post, verify } = await start({ env: { PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" }, wallet: () => state });
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH });
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("valid");
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not consult the wallet when zots is not configured", async () => {
+    const wallet = vi.fn<() => WalletState>(() => "ready");
+    const { base, post } = await start({ binFound: false, wallet });
+    const health = await (await fetch(`${base}/api/health`)).json();
+    expect(health).toMatchObject({ stampReady: false, wallet: "not_configured", stampBlocker: { code: "not_configured" } });
+    expect((await (await post("/api/stamp", { hash: HASH })).json()).error).toBe("not_configured");
+    expect(wallet).not.toHaveBeenCalled();
   });
 
   it("limits the number of active stamp jobs across all clients", async () => {
@@ -350,6 +388,8 @@ describe("simulation mode, end to end through the fake zots", () => {
     expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({
       simulated: true,
       stampReady: true,
+      wallet: "simulated",
+      stampBlocker: null,
       zotsBinaryFound: false,
       seedConfigured: false,
     });

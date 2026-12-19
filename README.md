@@ -148,7 +148,8 @@ In demo mode a **fake zots inside the server** answers instead of the real binar
    npm run dev:client   # UI on http://localhost:5173 (proxies /api)
    ```
    or, for one port: `npm run build && npm start`.
-5. In the UI: **Choose the document** → **Stamp on testnet** (about five minutes) → **Download the receipt**. Check it under **Check a receipt**.
+5. Wait for the wallet check. On start, and again after each stamp, the server runs `zots wallet balance`, which syncs the wallet first. Until that check passes, the stamp button stays disabled and shows why (still syncing, too little ZEC, or lightwalletd unreachable).
+6. In the UI: **Choose the document** → **Stamp on testnet** (about five minutes) → **Download the receipt**. Check it under **Check a receipt**.
 
 On-chain checking stays **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`). Until then, a check compares fingerprints and answers *"Not checked on-chain"*, never *Valid*. See [why](#known-limitations-zots-011-and-nu8).
 
@@ -199,6 +200,7 @@ Out of scope for this prototype: authentication of issuers, a compromised server
   - If a newer zots changes its wording, the affected results become `error`, never `valid`, until the parser is updated.
 - **On-chain checking is gated.** The output parser was written from the zots source and tested on synthetic output only. Live checking stays off until real `zots verify` output has been captured, sanitized and committed as a fixture with a passing test (`CLAUDE.md`, verify contract step 7).
 - **Not-found has two shapes.** For an unknown txid, lightwalletd answers with gRPC `NotFound`. zots then prints `Error: Failed to fetch transaction: … NotFound` and exits with code 1, rather than printing its own *VERIFICATION FAILED* line. ProofStamp recognizes exactly that shape as *Not found*.
+- **The wallet check sees only the total balance.** `zots wallet balance` prints the sum over all pools, including transparent and unconfirmed funds; zots 0.1.1 has no command that prints the spendable shielded part. The server enables stamping when the synced total reaches the 20000 zatoshis zots requires. A wallet whose funds are still transparent passes the check, and the stamp then fails with zots's "funds are in the transparent pool" error. A total below 20000 does reliably mean there is not enough to stamp. `/api/health` reports only a state code (`ready`, `low_balance`, …), never the amount. The balance parser was written from the zots source and tested on synthetic output only.
 - **No end-to-end testnet run yet.** The stamp and check flows are tested against a fake zots and in demo mode, not yet against a funded testnet wallet.
 - **Mainnet is untested.** It is implemented behind an explicit opt-in, but has not been run.
 - **Jobs live in memory.** They are lost on restart. Stamps run one at a time, each taking about five minutes plus wallet sync.
@@ -225,7 +227,7 @@ All settings come from environment variables; `.env.example` lists them with saf
 
 | Method and path | Body | Response |
 |---|---|---|
-| `GET /api/health` | none | `{ status, network, simulated, zotsVersion, zotsBinaryFound, seedConfigured, stampReady, liveVerifyEnabled }`. No paths or secret values. `liveVerifyEnabled` reports the real-output gate only; in demo mode checks run on the fake zots even while it is `false` |
+| `GET /api/health` | none | `{ status, network, simulated, zotsVersion, zotsBinaryFound, seedConfigured, stampReady, wallet, stampBlocker, liveVerifyEnabled }`. `wallet` is the last wallet check as a state code; `stampBlocker` is `{ code, message }` explaining why `stampReady` is false. No paths, balances or secret values. `liveVerifyEnabled` reports the real-output gate only; in demo mode checks run on the fake zots even while it is `false` |
 | `POST /api/stamp` | `{ "hash": "<64 lowercase hex>" }` | `202 { jobId, status }` |
 | `GET /api/stamp/:id` | none | `{ jobId, status, proof?, error?, errorCode?, txid? }` |
 | `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>" }` | `{ status, message, recorded?, errors? }` |
@@ -270,7 +272,7 @@ server/src/
   routes/api.ts    the four endpoints, rate limits, error codes
   jobs/            in-memory stamp jobs, one-at-a-time zots queue
   services/        zotsRunner (execFile), stamp, verify, verifyOutput (classification),
-                   simulatedZots (demo mode), zotsVersion, rateLimiter
+                   simulatedZots (demo mode), zotsVersion, walletProbe, rateLimiter
 client/src/
   components/      three-step stamp flow, check page and verdict, certificates guide
   lib/             Web Crypto hashing, API client, formatting, verdict table

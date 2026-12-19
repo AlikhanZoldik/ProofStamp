@@ -12,6 +12,8 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
+const HEALTH_RECHECK_MS = 15_000;
+
 export function App() {
   const [tab, setTab] = useState<TabId>("stamp");
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -21,6 +23,16 @@ export function App() {
   useEffect(() => {
     api.health().then(setHealth, () => setHealthError(true));
   }, []);
+
+  // While the server is still checking its wallet (or the check failed), ask again so the
+  // stamp button unlocks without a reload. Not needed once ready or when zots is not configured.
+  const recheck = health?.stampBlocker?.code === "wallet_checking" || health?.stampBlocker?.code === "wallet_unavailable";
+  useEffect(() => {
+    if (!recheck) return;
+    // An interval, so one failed request does not stop the re-checks.
+    const id = window.setInterval(() => api.health().then(setHealth, () => undefined), HEALTH_RECHECK_MS);
+    return () => window.clearInterval(id);
+  }, [recheck]);
 
   function go(id: TabId) {
     setTab(id);
