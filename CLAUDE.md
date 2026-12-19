@@ -61,20 +61,24 @@ Keep CLI invocation, proof parsing, validation, and job state in small server mo
 
 Then compare `hash` with the browser-computed hash and return `modified` on mismatch, without spawning zots. Otherwise write a **freshly serialized copy of the validated fields** (never the client's raw bytes) to a server-generated path in a per-request temp dir, run `zots verify <path>` without `--file`, then delete the temp dir.
 
-**2. Capture output safely.** Use `execFile` with an args array, a timeout, `maxBuffer`, and `NO_COLOR=1` in the child env. Decode stdout as UTF-8 and normalize `\r\n` to `\n`. Return `error` on a timeout, a kill, a `maxBuffer` overflow or other truncation, or a non-zero exit.
+**2. Capture output safely.** Use `execFile` with an args array, a timeout, `maxBuffer`, and `env: { ...process.env, NO_COLOR: "1" }`. Merge into the inherited environment, because zots needs `ZOTS_SEED`, `ZOTS_NETWORK` and the rest of its config. Never log, print or return the child environment, including in error messages. Decode stdout as UTF-8 and normalize `\r\n` to `\n`. Return `error` on a timeout, a kill, a `maxBuffer` overflow or other truncation, or a non-zero exit.
 
 **3. Strip escapes.** Remove OSC sequences (`ESC ] … BEL` or `ESC ] … ESC \`, which covers OSC 8 links) and CSI sequences (`ESC [ … final byte`). If any `ESC` or other control character apart from `\n` and `\t` remains, return `error`.
 
 **4. Classify lines.** Compare each line after `trim()` against these exact strings:
 
-- `valid`: exit 0, **exactly one** line equal to `✓ VALID TIMESTAMP (verified on-chain)`, **no** line starting with `✗`, and no line containing `VERIFICATION FAILED`.
-- `not_found`: exit 0, exactly one line equal to `✗ VERIFICATION FAILED`, exactly one line equal to `Reason: Transaction not found on blockchain`, and no success line.
-- `cannot_verify` (non-valid): exit 0, `✗ VERIFICATION FAILED`, and the reason `Could not decrypt transaction outputs. This may be a transaction from a different wallet.` This is the expected result for a proof stamped by another wallet. See the issuer-server model below.
+- `valid`: exit 0, **exactly one** line equal to `✓ VALID TIMESTAMP (verified on-chain)`, **no** line starting with `✗`, no line containing `VERIFICATION FAILED`, and **no** line starting with `Reason:`.
+- `not_found`: exit 0, exactly one line equal to `✗ VERIFICATION FAILED`, exactly one line starting with `Reason:`, that line equal to `Reason: Transaction not found on blockchain`, and no success line.
+- `cannot_verify` (non-valid): exit 0, exactly one line equal to `✗ VERIFICATION FAILED`, exactly one line starting with `Reason:`, that line equal to `Reason: Could not decrypt transaction outputs. This may be a transaction from a different wallet.`, and no success line. This is the expected result for a proof stamped by another wallet. See the issuer-server model below.
 - `error` (non-valid): everything else, including `Transaction found but memo hash does not match`, `No attestations found`, an unknown reason, duplicate or contradictory lines, both a success and a failure line, a non-zero exit, a timeout, or truncation.
 
 Never show "Valid" for `pending`, `cannot_verify`, `error`, or any output that doesn't match the `valid` rule exactly. Exit code 0 on its own never means valid.
 
 **5. Present the result honestly.** For a `valid` result, show `block_height` and `block_time` labelled **"recorded in proof (not verified by zots)"**. The CLI checks only that the transaction exists and that its decrypted memo holds the hash. It does not check that the transaction was mined at that height or at that time, and `block_time` is the stamping server's wall-clock time.
+
+**6. Never return raw CLI output.** API responses carry only the status and fields taken from the validated proof. Never include zots stdout or stderr in responses, error messages or the UI. Server logs may record the status and exit code, not the raw output.
+
+**7. Test the parser against real output before relying on it.** The line formats above come from source reading only. Before `/api/verify` reports `valid`, `not_found` or `cannot_verify` to users, capture real `zots verify` output from this machine for each case that can be produced. Sanitize it: remove the proof path and any wallet, seed or key material. Commit it as a fixture with a Vitest parser test. Never invent or hand-write a "real output" fixture. Synthetic test inputs are fine for unit tests if they are clearly named as synthetic. **Current status: no real output captured yet**, so the parser is unconfirmed against the live CLI.
 
 ## API proposal
 
@@ -92,6 +96,7 @@ Keep job state in memory for the hackathon MVP and document that jobs disappear 
 - Testnet only. Refuse startup if `ZOTS_NETWORK` is set to anything other than `testnet`.
 - Never print, log, return, commit, or include `ZOTS_SEED` or keys in errors, diagnostics, screenshots, or test fixtures.
 - Keep `.env` ignored; commit only `.env.example` with variable names and safe placeholder values. Never read `.env` into agent context.
+- `.claude/settings.json` denies the Read tool on secret env filenames (`.env`, `.env.local`, `.env.development`, `.env.production`, `.env.prod`, `.env.test`, `.env.staging`, `.env.backup`, `.env.bak`, `.env.old`, `.env.save`, `.env.*.local`, `.env.*.bak`, `.env.*.backup`), both at the root and in subfolders. `.env.example` stays readable. These rules do **not** stop shell commands from reading files. Never use Bash or PowerShell (`cat`, `type`, `Get-Content`, `env`, `printenv`, `set`, `Get-ChildItem Env:`, `$env:…`) to print env files or environment values.
 - Invoke the binary with Node `child_process.execFile` and an argument array. Never use a shell command string or interpolate user input into a command.
 - Resolve the binary from `ZOTS_BIN`. Set an execution timeout appropriate for the observed stamp wait and cap output size.
 - Do not upload file contents. Hash with browser Web Crypto and send only the digest.
