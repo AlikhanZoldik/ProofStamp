@@ -180,6 +180,24 @@ describe("POST /api/stamp", () => {
     expect(await res.json()).toMatchObject({ error: "rate_limited", retryAfterSeconds: expect.any(Number) });
   });
 
+  it("caps stamps from all addresses together per day, so rotating IPs does not help", async () => {
+    const stamper: Stamper = async () => ({ ok: false, code: "zots_failed", error: "x" });
+    const { base } = await start({
+      stamper,
+      env: { PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "1", PROOFSTAMP_STAMP_LIMIT_PER_DAY: "2", PROOFSTAMP_TRUST_PROXY: "true" },
+    });
+    const from = (ip: string, hash: string) =>
+      fetch(`${base}/api/stamp`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify({ hash }) });
+    expect((await from("198.51.100.1", HASH)).status).toBe(202);
+    expect((await from("198.51.100.2", OTHER)).status).toBe(202);
+    const res = await from("198.51.100.3", "d".repeat(64));
+    expect(res.status).toBe(503);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(3600);
+    const body = await res.json();
+    expect(body).toMatchObject({ error: "daily_limit", retryAfterSeconds: expect.any(Number) });
+    expect(body.message).toMatch(/hours/);
+  });
+
   it("does not count duplicate requests against the limit", async () => {
     const stamper: Stamper = () => new Promise(() => {});
     const { post } = await start({ stamper, env: { PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "2" } });

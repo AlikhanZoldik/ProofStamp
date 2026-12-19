@@ -61,6 +61,11 @@ describe("loadConfig", () => {
     expect(loadConfig({}).stampRateLimit).toEqual({ max: 6, windowMs: 3_600_000 });
     expect(loadConfig({}).verifyRateLimit.max).toBe(60);
     expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "0" }).stampRateLimit.max).toBe(0);
+    expect(loadConfig({}).stampDailyLimit).toEqual({ max: 48, windowMs: 86_400_000 });
+    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" }).stampDailyLimit.max).toBe(10);
+    expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "3" }).stampDailyLimit.max).toBe(3);
+    expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "0" }).stampDailyLimit.max).toBe(0);
+    expect(() => loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "-1" })).toThrow(/PROOFSTAMP_STAMP_LIMIT_PER_DAY/);
     expect(loadConfig({ PROOFSTAMP_VERIFY_LIMIT_PER_HOUR: " 5 " }).verifyRateLimit.max).toBe(5);
     for (const bad of ["-1", "1.5", "ten", "1e3"]) {
       expect(() => loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: bad })).toThrow(ConfigError);

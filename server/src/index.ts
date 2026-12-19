@@ -52,6 +52,10 @@ const app = createApp({
   staticDir: resolve(process.cwd(), "dist/client"),
 });
 
+function isLoopback(host: string): boolean {
+  return host === "localhost" || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 const server = app.listen(config.port, config.host, () => {
   // Readiness booleans only, never paths or values.
   const found = binaryExists(config.zotsBin);
@@ -60,6 +64,10 @@ const server = app.listen(config.port, config.host, () => {
     console.info("  SIMULATION MODE: a fake zots runs inside the server. No transactions are made and no wallet is used.");
   }
   if (config.network === "mainnet" && !config.simulate) console.info("  MAINNET: every stamp spends real ZEC.");
+  if (!config.simulate && !isLoopback(config.host)) {
+    const daily = config.stampDailyLimit.max > 0 ? `at most ${config.stampDailyLimit.max} stamps a day in total` : "NO daily stamp limit";
+    console.warn(`  WARNING: reachable beyond this machine. Stamping has no login: anyone who reaches the server can spend wallet funds (${daily}).`);
+  }
   console.info(
     `  zots binary found: ${found} | seed configured: ${config.seedConfigured} | live verify: ${config.liveVerifyEnabled ? "enabled" : "disabled (verification_not_ready)"}`,
   );

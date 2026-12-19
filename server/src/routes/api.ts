@@ -46,9 +46,22 @@ function withinLimit(limiter: RateLimiter, req: Request, res: Response, route: s
   return false;
 }
 
+/** The cap on stamps from all clients together. Returns false after sending 503. */
+function withinDailyLimit(limiter: RateLimiter, res: Response): boolean {
+  const decision = limiter.hit("all");
+  if (decision.allowed) return true;
+  res.setHeader("Retry-After", String(decision.retryAfterSeconds));
+  logEvent("api", "daily_limit", { route: "stamp" });
+  sendError(res, 503, "daily_limit", `This server has made its maximum number of stamps for today. Try again in ${formatWait(decision.retryAfterSeconds)}.`, {
+    retryAfterSeconds: decision.retryAfterSeconds,
+  });
+  return false;
+}
+
 function formatWait(seconds: number): string {
   if (seconds < 90) return `${seconds} seconds`;
-  return `${Math.ceil(seconds / 60)} minutes`;
+  if (seconds < 90 * 60) return `${Math.ceil(seconds / 60)} minutes`;
+  return `${Math.ceil(seconds / 3600)} hours`;
 }
 
 function verifyReply(res: Response, body: VerifyResponse, httpStatus = 200) {
@@ -87,6 +100,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   const { config, stampJobs, verifier } = deps;
   const router = Router();
   const stampLimiter = new RateLimiter(config.stampRateLimit);
+  const dailyStampLimiter = new RateLimiter(config.stampDailyLimit);
   const verifyLimiter = new RateLimiter(config.verifyRateLimit);
 
   const configured = () => config.simulate || (deps.binaryExists(config.zotsBin) && config.seedConfigured);
@@ -122,7 +136,9 @@ export function createApiRouter(deps: ApiDeps): Router {
     // Duplicate and busy answers spend nothing, so they are checked before the per-IP limit.
     // The duplicate answer returns the existing job ID to anyone who knows the hash. Hashes are
     // not secret, so a job ID is no secret either: it only lets someone follow that stamp's status.
-    const created = stampJobs.precheck(hash) ?? (withinLimit(stampLimiter, req, res, "stamp") ? stampJobs.create(hash, batch) : null);
+    const created =
+      stampJobs.precheck(hash) ??
+      (withinLimit(stampLimiter, req, res, "stamp") && withinDailyLimit(dailyStampLimiter, res) ? stampJobs.create(hash, batch) : null);
     if (!created) return;
     if (created.kind === "duplicate") {
       const what = batch ? "This batch is" : "This file is";

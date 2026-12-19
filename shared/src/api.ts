@@ -126,6 +126,8 @@ export type ApiErrorCode =
   | "busy"
   /** This client sent too many requests; see `retryAfterSeconds`. */
   | "rate_limited"
+  /** The server's daily stamp limit (all clients together) is used up; see `retryAfterSeconds`. */
+  | "daily_limit"
   /** A stamp for this hash is already queued or running; see `jobId`. */
   | "already_stamping"
   /** No stamp job with this ID (jobs are kept in memory only). */
@@ -139,6 +141,6 @@ export interface ApiError {
   message: string;
   /** For `already_stamping`: the existing job to poll. */
   jobId?: string;
-  /** For `rate_limited`: also sent as the Retry-After header. */
+  /** For `rate_limited` and `daily_limit`: also sent as the Retry-After header. */
   retryAfterSeconds?: number;
 }

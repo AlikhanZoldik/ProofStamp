@@ -40,6 +40,11 @@ export interface AppConfig {
   maxOutputBytes: number;
   /** Per-IP limit on POST /api/stamp. Each stamp spends wallet funds. */
   stampRateLimit: RateLimitRule;
+  /**
+   * Limit on stamps from all clients together, per day. The per-IP limit can be dodged
+   * with many addresses; this caps what the wallet can spend in a day whatever the source.
+   */
+  stampDailyLimit: RateLimitRule;
   /** Per-IP limit on POST /api/verify. A verify that reaches zots syncs the wallet. */
   verifyRateLimit: RateLimitRule;
   /**
@@ -50,6 +55,9 @@ export interface AppConfig {
 }
 
 const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+/** Default stamps per day from all clients: lower on mainnet, where each one costs real ZEC. */
+const DEFAULT_STAMPS_PER_DAY = { testnet: 48, mainnet: 10 } as const;
 
 export class ConfigError extends Error {}
 
@@ -92,12 +100,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
     verifyTimeoutMs: 3 * 60_000,
     maxOutputBytes: 256 * 1024,
     stampRateLimit: { max: perHour(env, "PROOFSTAMP_STAMP_LIMIT_PER_HOUR", 6), windowMs: HOUR_MS },
+    stampDailyLimit: { max: perHour(env, "PROOFSTAMP_STAMP_LIMIT_PER_DAY", DEFAULT_STAMPS_PER_DAY[network]), windowMs: DAY_MS },
     verifyRateLimit: { max: perHour(env, "PROOFSTAMP_VERIFY_LIMIT_PER_HOUR", 60), windowMs: HOUR_MS },
     trustProxy: env.PROOFSTAMP_TRUST_PROXY === "true",
   };
 }
 
-/** A whole number of requests per hour; 0 turns the limit off. */
+/** A whole number of requests per window; 0 turns the limit off. */
 function perHour(env: Env, name: string, fallback: number): number {
   const raw = env[name]?.trim();
   if (!raw) return fallback;
