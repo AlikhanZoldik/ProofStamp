@@ -12,9 +12,10 @@
  * and exits with code 1. That exact shape is classified as `not_found`; every
  * other non-zero exit stays `error`.
  *
- * The line formats come from reading zots-cli/src/output.rs and commands/verify.rs.
- * They have NOT yet been confirmed against real CLI output (contract step 7).
- * That is why live verification stays behind PROOFSTAMP_ENABLE_LIVE_VERIFY.
+ * The line formats come from reading zots-cli/src/output.rs and commands/verify.rs,
+ * and were confirmed against real output of zots 0.2.0 on testnet (contract step 7;
+ * __fixtures__/realVerifyOutput.testnet.json, verifyOutput.real.test.ts). Live
+ * verification is still opt-in via PROOFSTAMP_ENABLE_LIVE_VERIFY.
  */
 import type { ZotsRunResult } from "./zotsRunner.js";
 

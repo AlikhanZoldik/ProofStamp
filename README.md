@@ -199,7 +199,7 @@ In demo mode a **fake zots inside the server** answers instead of the real binar
 5. Wait for the wallet check. On start, and again after each stamp, the server runs `zots wallet balance`, which syncs the wallet first. Until that check passes, the stamp button stays disabled and shows why (still syncing, too little ZEC, or lightwalletd unreachable).
 6. In the UI: **Choose the document** → **Stamp on testnet** (about five minutes) → **Download the receipt**. Check it under **Check a receipt**.
 
-On-chain checking stays **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`). Until then, a check compares fingerprints and answers *"Not checked on-chain"*, never *Valid*. See [why](#known-limitations-zots-011-and-nu8).
+On-chain checking is **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`); while it is off, a check compares fingerprints and answers *"Not checked on-chain"*, never *Valid*. The parser has been confirmed against real output of the NU8-compatible zots 0.2.0, so set it to `true` when you run that build. See [why](#known-limitations-zots-011-and-nu8).
 
 ## Privacy
 
@@ -242,14 +242,14 @@ Out of scope for this prototype: authentication of issuers, a compromised server
 
 ## Known limitations: zots 0.1.1 and NU8
 
-- **NU8.** zots 0.1.1 predates the NU8 network upgrade. Its verify path parses fetched transactions with a hardcoded `BranchId::Nu6` (`zots-zcash/src/wallet.rs`), and it depends on `zcash_primitives` 0.26.1 (a pinned librustzcash git revision), which predates NU8. On a network where NU8 is active, expect 0.1.1 to fail to stamp or to check. We have not tested 0.1.1 against an NU8-active network. An NU8-compatible zots is being prepared separately.
+- **NU8.** zots 0.1.1 predates the NU8 network upgrade. Its verify path parses fetched transactions with a hardcoded `BranchId::Nu6` (`zots-zcash/src/wallet.rs`), and it depends on `zcash_primitives` 0.26.1 (a pinned librustzcash git revision), which predates NU8. On a network where NU8 is active, expect 0.1.1 to fail to stamp or to check: on testnet its wallet did not see faucet payments at all. **Use zots 0.2.0**, built from the `nu8-upgrade` branch of our zopentimestamps checkout: it moves to the latest librustzcash (`zcash_primitives` 0.32.1, `zcash_protocol` 0.12.1, `zcash_client_backend` 0.26.0), picks the branch ID from the block height, and handles the new Ironwood pool (change goes there, and its outputs are checked when verifying). That branch is not published yet.
   - ProofStamp is written to work with either version. It passes the same arguments to every zots version (`stamp --hash --hash-algorithm --output`, `verify <proof>`). It reads only the proof file and a few exact output lines.
   - `/api/health` and the UI show the `zots --version` in use.
   - If a newer zots changes its wording, the affected results become `error`, never `valid`, until the parser is updated.
-- **On-chain checking is gated.** The output parser was written from the zots source and tested on synthetic output only. Live checking stays off until real `zots verify` output has been captured, sanitized and committed as a fixture with a passing test (`CLAUDE.md`, verify contract step 7).
+- **On-chain checking is gated.** The output parser was written from the zots source, then confirmed against real `zots verify` output of zots 0.2.0 on testnet (`server/src/services/__fixtures__/realVerifyOutput.testnet.json`, test `verifyOutput.real.test.ts`): *Valid* for the issuer's own receipt, *Not found* for an unknown txid, *Cannot check* for another wallet, and `error` for a hash that is not in the memo. The gate is still off by default; zots 0.1.1 output on an NU8 network is not covered.
 - **Not-found has two shapes.** For an unknown txid, lightwalletd answers with gRPC `NotFound`. zots then prints `Error: Failed to fetch transaction: … NotFound` and exits with code 1, rather than printing its own *VERIFICATION FAILED* line. ProofStamp recognizes exactly that shape as *Not found*.
 - **The wallet check sees only the total balance.** `zots wallet balance` prints the sum over all pools, including transparent and unconfirmed funds; zots 0.1.1 has no command that prints the spendable shielded part. The server enables stamping when the synced total reaches the 20000 zatoshis zots requires. A wallet whose funds are still transparent passes the check, and the stamp then fails with zots's "funds are in the transparent pool" error. A total below 20000 does reliably mean there is not enough to stamp. `/api/health` reports only a state code (`ready`, `low_balance`, …), never the amount. The balance parser was written from the zots source and tested on synthetic output only.
-- **No end-to-end testnet run yet.** The stamp and check flows are tested against a fake zots and in demo mode, not yet against a funded testnet wallet.
+- **One real testnet stamp so far.** On 2026-12-19, zots 0.2.0 stamped a test file from a funded testnet wallet (txid `26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516`), and `zots verify` confirmed it on-chain. That receipt is in `server/src/services/__fixtures__/realProof.testnet.json`. The stamp was made with the zots CLI. The browser stamp flow is tested against a fake zots and in demo mode, not yet against the funded wallet.
 - **Mainnet is untested.** It is implemented behind an explicit opt-in, but has not been run.
 - **Jobs live in memory.** They are lost on restart. Stamps run one at a time, each taking about five minutes plus wallet sync.
 
@@ -337,7 +337,7 @@ npm test         # Vitest: validation, output classification, stamp and timeout 
 npm run build    # type-checks server and client, builds the UI
 ```
 
-The tests never run the real zots. The `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
+The tests never run the real zots. Most `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such. The exception is `realVerifyOutput.testnet.json`: real, sanitized `zots verify` output of zots 0.2.0 from testnet, with the real receipt in `realProof.testnet.json`. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
 
 ## What was written with AI
 
@@ -347,11 +347,12 @@ Disclosed in the spirit of the hackathon:
 - **Facts about zots:** the facts about zots were found by reading its source and running its `--help` commands, and are recorded in `CLAUDE.md`.
 - **Documents:** this README and `CLAUDE.md` were drafted with AI help.
 - **Not AI-written:** zOpenTimestamps (`zots`) itself, which ProofStamp only calls.
-- **Not invented:** no real CLI output was invented. Fixtures that imitate zots output are clearly marked synthetic.
+- **Not invented:** no real CLI output was invented. Fixtures that imitate zots output are clearly marked synthetic; the one real fixture was captured from a real run and only sanitized.
+- **zots NU8 port:** the `nu8-upgrade` changes to our zopentimestamps checkout (dependency upgrade and API port) were also written by Claude through Claude Code.
 
 ## Roadmap
 
-1. Run a real testnet stamp end to end with an NU8-compatible zots, capture sanitized `zots verify` output as a fixture test, then enable live checking.
+1. Stamp through the browser against the funded testnet wallet, and publish the NU8-compatible zots build.
 2. **Independent checks:** let issuers publish a viewing key so that anyone can check receipts without the issuer's server, once zots supports it.
 3. Persistent jobs and a revocation list for issuers.
 

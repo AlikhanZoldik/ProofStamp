@@ -79,7 +79,7 @@ Never show "Valid" for `pending`, `cannot_verify`, `error`, or any output that d
 
 **6. Never return raw CLI output.** API responses carry only the status and fields taken from the validated proof. Never include zots stdout or stderr in responses, error messages or the UI. Server logs may record the status and exit code, not the raw output.
 
-**7. Test the parser against real output before relying on it.** The line formats above come from source reading only. Before `/api/verify` reports `valid`, `not_found` or `cannot_verify` to users, capture real `zots verify` output from this machine for each case that can be produced. Sanitize it: remove the proof path and any wallet, seed or key material. Commit it as a fixture with a Vitest parser test. Never invent or hand-write a "real output" fixture. Synthetic test inputs are fine for unit tests if they are clearly named as synthetic. **Current status: no real output captured yet**, so the parser is unconfirmed against the live CLI.
+**7. Test the parser against real output before relying on it.** The line formats above come from source reading only. Before `/api/verify` reports `valid`, `not_found` or `cannot_verify` to users, capture real `zots verify` output from this machine for each case that can be produced. Sanitize it: remove the proof path and any wallet, seed or key material. Commit it as a fixture with a Vitest parser test. Never invent or hand-write a "real output" fixture. Synthetic test inputs are fine for unit tests if they are clearly named as synthetic. **Current status (2026-12-19): real output captured** from zots 0.2.0 (zopentimestamps `nu8-upgrade` branch) on testnet for `valid`, `not_found` (fetch NotFound, exit 1), `cannot_verify` (another wallet) and memo mismatch (`error`), in `server/src/services/__fixtures__/realVerifyOutput.testnet.json` with `verifyOutput.real.test.ts`. zots 0.1.1 output on an NU8 network is not covered; 0.1.1 does not work there.
 
 ## API proposal
 
@@ -138,7 +138,7 @@ npm run dev:client     # Vite on :5173, proxies /api to the server
 npm start              # built server; also serves dist/client
 ```
 
-Live verification gate: `PROOFSTAMP_ENABLE_LIVE_VERIFY` defaults to off, and `/api/verify` then returns `verification_not_ready` without running zots. Set it to exactly `true` only after verify contract step 7 is done: real output captured, sanitized, committed as a fixture under `server/src/services/__fixtures__/` with "real" in its name, and covered by a passing parser test. The existing fixtures there are synthetic.
+Live verification gate: `PROOFSTAMP_ENABLE_LIVE_VERIFY` defaults to off, and `/api/verify` then returns `verification_not_ready` without running zots. Set it to exactly `true` only after verify contract step 7 is done: real output captured, sanitized, committed as a fixture under `server/src/services/__fixtures__/` with "real" in its name, and covered by a passing parser test. That is done for zots 0.2.0 (`realVerifyOutput.testnet.json`); the other fixtures there are synthetic.
 
 Do not claim tests passed unless they were run and their result was observed.
 
