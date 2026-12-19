@@ -6,7 +6,7 @@ Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fin
 
 Built for **Zcash Build Weekend**, track **Records & Verification**. ProofStamp is a web app around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`). It calls the CLI rather than reimplementing any Zcash transaction code.
 
-![Checking a receipt in demo mode: the document and receipt fingerprints match, and the result reads "Valid (simulated)"](docs/screenshot-simulated-valid.png)
+![Demo mode: a diploma from a batch stamp, opened from a check link, reads "Valid (simulated)"; below it, a QR code to share the check](docs/screenshot-simulated-valid.png)
 
 *Screenshot taken in demo mode (note the Demo mode badge and "Valid (simulated)"): no real transaction was sent or checked. See [Demo mode](#2-demo-mode-no-wallet-needed).*
 
@@ -15,6 +15,7 @@ Built for **Zcash Build Weekend**, track **Records & Verification**. ProofStamp 
 ## Contents
 
 - [Why](#why)
+- [How ProofStamp differs](#how-proofstamp-differs)
 - [Use case: certificates and diplomas](#use-case-certificates-and-diplomas)
 - [How it works](#how-it-works)
 - [Run it](#run-it)
@@ -36,6 +37,21 @@ Diplomas, contracts, research data and audit logs often need an answer to *"did 
 - A public-chain timestamp (for example an `OP_RETURN` commitment) puts the fingerprint and the stamper's activity on a fully transparent ledger.
 
 ProofStamp keeps the document on the user's device and puts only the fingerprint on-chain, inside an encrypted shielded memo. The memo's contents, the sender and the amount are not readable on-chain. That a transaction happened, when, and its fee, still are.
+
+## How ProofStamp differs
+
+Compared with the usual ways to timestamp a document:
+
+| | Upload-based timestamping and e-notary services | Public-chain timestamps (for example OpenTimestamps on Bitcoin) | ProofStamp |
+|---|---|---|---|
+| Where the file goes | Often uploaded to the service | Hashed locally | Hashed in the browser with Web Crypto, never uploaded |
+| What the chain shows | Usually no chain, or a public hash | A Merkle root in a transparent Bitcoin transaction | A shielded Zcash transaction. Memo, sender and amount are encrypted; that a transaction happened, when, and its fee are visible |
+| Who sees the fingerprint | The service | Calendar servers receive a hash combined with a random nonce, not the fingerprint itself | The issuer's ProofStamp server |
+| What a checker needs | Often an account with the service | The `.ots` file and a client tool | A browser: open the check link, or drop the file and the receipt. No account, nothing to install |
+| Many files at once | Varies | Yes, by aggregation | Yes, up to 64 files in one transaction with one receipt each |
+| Who can check | The service | Anyone, independently | Only the issuer's server, because only its wallet can read the memo |
+
+The trade-off is in the last row. The encrypted memo keeps the fingerprint off a public ledger, and that is also why checking goes through the issuer. Publishing a viewing key would allow independent checks; see the [roadmap](#roadmap).
 
 ## Use case: certificates and diplomas
 
