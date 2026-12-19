@@ -25,6 +25,17 @@ describe("validateProof", () => {
     expect(result.attestation.block_height).toBe(3_000_000);
   });
 
+  it("accepts only proofs for the expected network", () => {
+    expect(validateProof(confirmed()).ok).toBe(true);
+    const mainnet = { ...confirmed(), attestations: [{ ...attestation(), network: "mainnet" }] };
+    const onTestnet = validateProof(mainnet);
+    expect(onTestnet).toEqual({ ok: false, errors: ["This receipt is for Zcash mainnet, but this server works on testnet."] });
+    const onMainnet = validateProof(mainnet, "mainnet");
+    expect(onMainnet).toMatchObject({ ok: true, state: "confirmed", attestation: { network: "mainnet" } });
+    expect(validateProof(confirmed(), "mainnet").ok).toBe(false);
+    expect(parseProofText(JSON.stringify(mainnet), "mainnet").ok).toBe(true);
+  });
+
   it("treats zero attestations as pending", () => {
     const result = validateProof({ ...confirmed(), attestations: [] });
     expect(result).toMatchObject({ ok: true, state: "pending" });

@@ -6,8 +6,21 @@
  */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import type { ZcashNetwork } from "../../shared/src/network.js";
+import type { RateLimitRule } from "./services/rateLimiter.js";
 
 export interface AppConfig {
+  /**
+   * Zcash network for zots and for accepted proofs. Testnet unless ZOTS_NETWORK
+   * is "mainnet" AND PROOFSTAMP_ALLOW_MAINNET is exactly "true".
+   */
+  network: ZcashNetwork;
+  /**
+   * Demo mode: an in-process fake zots (services/simulatedZots.ts) replaces the
+   * binary. Nothing is spawned and no wallet is touched. Every API response and
+   * the UI are marked as simulated.
+   */
+  simulate: boolean;
   /** Absolute path to the zots binary, or null when ZOTS_BIN is unset. */
   zotsBin: string | null;
   seedConfigured: boolean;
@@ -23,20 +36,37 @@ export interface AppConfig {
   /** zots stamp polls up to 10 x 30 s after syncing, so allow well over 5 minutes. */
   stampTimeoutMs: number;
   verifyTimeoutMs: number;
-  /** Cap on captured stdout. Larger output counts as truncated, so the result is an error. */
+  /** Cap on captured stdout and stderr. Larger output counts as truncated, so the result is an error. */
   maxOutputBytes: number;
+  /** Per-IP limit on POST /api/stamp. Each stamp spends wallet funds. */
+  stampRateLimit: RateLimitRule;
+  /** Per-IP limit on POST /api/verify. A verify that reaches zots syncs the wallet. */
+  verifyRateLimit: RateLimitRule;
+  /**
+   * Take the client IP from the first X-Forwarded-For hop. Turn on only behind a
+   * reverse proxy you control; otherwise clients could pick their own IP.
+   */
+  trustProxy: boolean;
 }
+
+const HOUR_MS = 60 * 60_000;
 
 export class ConfigError extends Error {}
 
 type Env = Record<string, string | undefined>;
 
 export function loadConfig(env: Env = process.env): AppConfig {
-  const network = env.ZOTS_NETWORK;
-  if (network !== undefined && network !== "" && network !== "testnet") {
-    throw new ConfigError(
-      'ZOTS_NETWORK must be "testnet" or unset. ProofStamp refuses to start on any other network.',
-    );
+  const networkRaw = env.ZOTS_NETWORK;
+  let network: ZcashNetwork = "testnet";
+  if (networkRaw === "mainnet") {
+    if (env.PROOFSTAMP_ALLOW_MAINNET !== "true") {
+      throw new ConfigError(
+        'ZOTS_NETWORK is "mainnet", which spends real ZEC. Set PROOFSTAMP_ALLOW_MAINNET=true as well to confirm, or use testnet.',
+      );
+    }
+    network = "mainnet";
+  } else if (networkRaw !== undefined && networkRaw !== "" && networkRaw !== "testnet") {
+    throw new ConfigError('ZOTS_NETWORK must be "testnet" (the default) or "mainnet". ProofStamp refuses to start on anything else.');
   }
 
   const binRaw = env.ZOTS_BIN?.trim();
@@ -51,6 +81,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new ConfigError("PORT must be a whole number from 1 to 65535.");
 
   return {
+    network,
+    simulate: env.PROOFSTAMP_SIMULATE === "true",
     zotsBin,
     seedConfigured: typeof env.ZOTS_SEED === "string" && env.ZOTS_SEED.trim().length > 0,
     liveVerifyEnabled: env.PROOFSTAMP_ENABLE_LIVE_VERIFY === "true",
@@ -59,7 +91,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
     stampTimeoutMs: 15 * 60_000,
     verifyTimeoutMs: 3 * 60_000,
     maxOutputBytes: 256 * 1024,
+    stampRateLimit: { max: perHour(env, "PROOFSTAMP_STAMP_LIMIT_PER_HOUR", 6), windowMs: HOUR_MS },
+    verifyRateLimit: { max: perHour(env, "PROOFSTAMP_VERIFY_LIMIT_PER_HOUR", 60), windowMs: HOUR_MS },
+    trustProxy: env.PROOFSTAMP_TRUST_PROXY === "true",
   };
+}
+
+/** A whole number of requests per hour; 0 turns the limit off. */
+function perHour(env: Env, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value)) throw new ConfigError(`${name} must be a whole number (0 turns the limit off).`);
+  return value;
 }
 
 /** True when the configured path exists and is a regular file. Never throws. */

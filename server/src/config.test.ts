@@ -16,8 +16,22 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ZOTS_NETWORK: "testnet" })).not.toThrow();
   });
 
-  it.each(["mainnet", "Testnet", "main"])("refuses to start with ZOTS_NETWORK=%s", (network) => {
+  it.each(["Testnet", "main", "MAINNET", "regtest"])("refuses to start with ZOTS_NETWORK=%s", (network) => {
     expect(() => loadConfig({ ZOTS_NETWORK: network })).toThrow(ConfigError);
+  });
+
+  it("refuses mainnet unless PROOFSTAMP_ALLOW_MAINNET is exactly true", () => {
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "1" })).toThrow(ConfigError);
+    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("mainnet");
+    expect(loadConfig({}).network).toBe("testnet");
+    expect(loadConfig({ PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("testnet");
+  });
+
+  it("enables simulation only for the exact value true", () => {
+    expect(loadConfig({}).simulate).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_SIMULATE: "yes" }).simulate).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_SIMULATE: "true" }).simulate).toBe(true);
   });
 
   it("does not include the network value in the error", () => {
@@ -41,6 +55,22 @@ describe("loadConfig", () => {
     expect(config.seedConfigured).toBe(true);
     expect(JSON.stringify(config)).not.toContain("placeholder words");
     expect(loadConfig({ ZOTS_SEED: "   " }).seedConfigured).toBe(false);
+  });
+
+  it("has default per-IP limits that can be changed or turned off", () => {
+    expect(loadConfig({}).stampRateLimit).toEqual({ max: 6, windowMs: 3_600_000 });
+    expect(loadConfig({}).verifyRateLimit.max).toBe(60);
+    expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "0" }).stampRateLimit.max).toBe(0);
+    expect(loadConfig({ PROOFSTAMP_VERIFY_LIMIT_PER_HOUR: " 5 " }).verifyRateLimit.max).toBe(5);
+    for (const bad of ["-1", "1.5", "ten", "1e3"]) {
+      expect(() => loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: bad })).toThrow(ConfigError);
+    }
+  });
+
+  it("trusts a proxy only for the exact value true", () => {
+    expect(loadConfig({}).trustProxy).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_TRUST_PROXY: "1" }).trustProxy).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_TRUST_PROXY: "true" }).trustProxy).toBe(true);
   });
 
   it("requires ZOTS_BIN to be an absolute path", () => {

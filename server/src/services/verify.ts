@@ -25,6 +25,7 @@ export function createVerifier(config: AppConfig, run: ZotsRunner): Verifier {
       const result = await run(config.zotsBin, ["verify", path], {
         timeoutMs: config.verifyTimeoutMs,
         maxOutputBytes: config.maxOutputBytes,
+        network: config.network,
       });
       return classifyVerifyOutput(result);
     } finally {

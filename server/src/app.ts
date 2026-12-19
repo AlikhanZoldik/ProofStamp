@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from "express";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ApiError } from "../../shared/src/api.js";
+import { logError } from "./log.js";
 import { createApiRouter, type ApiDeps } from "./routes/api.js";
 
 export interface AppOptions extends ApiDeps {
@@ -25,6 +26,8 @@ const CSP = [
 export function createApp(options: AppOptions) {
   const app = express();
   app.disable("x-powered-by");
+  // Only behind a reverse proxy you control: the first X-Forwarded-For hop becomes req.ip.
+  if (options.config.trustProxy) app.set("trust proxy", 1);
 
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -56,7 +59,7 @@ export function createApp(options: AppOptions) {
         : status < 500
           ? { error: "invalid_request", message: "Request body must be valid JSON." }
           : { error: "server_error", message: "Unexpected server error." };
-    if (status >= 500) console.error("[server] unexpected error");
+    if (status >= 500) logError("server", "unexpected_error");
     res.status(status).json(body);
   };
   app.use(onError);

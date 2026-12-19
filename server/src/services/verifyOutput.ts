@@ -5,9 +5,17 @@
  * several failures. So a result is `valid` only when the exact success line is
  * present and nothing contradicts it. Anything unexpected is `error`.
  *
- * The line formats come from reading zots-cli/src/output.rs and commands/verify.rs.
- * They have NOT yet been confirmed against real CLI output (contract step 7).
- * That is why live verification stays behind PROOFSTAMP_ENABLE_LIVE_VERIFY.
+ * One non-zero exit is recognized: when lightwalletd answers the transaction
+ * lookup with gRPC `NotFound`, zots-zcash's `verify_timestamp_tx` propagates
+ * `Failed to fetch transaction: {status:?}` with `?`, and anyhow's `main` prints
+ * `Error: Failed to fetch transaction: Status { code: NotFound, ... }` to stderr
+ * and exits with code 1. That exact shape is classified as `not_found`; every
+ * other non-zero exit stays `error`.
+ *
+ * The line formats come from reading zots-cli/src/output.rs and commands/verify.rs,
+ * and were confirmed against real output of zots 0.2.0 on testnet (contract step 7;
+ * __fixtures__/realVerifyOutput.testnet.json, verifyOutput.real.test.ts). Live
+ * verification is still opt-in via PROOFSTAMP_ENABLE_LIVE_VERIFY.
  */
 import type { ZotsRunResult } from "./zotsRunner.js";
 
@@ -32,13 +40,46 @@ export function cleanOutput(stdout: string): string | null {
   return RESIDUAL_CONTROL.test(text) ? null : text;
 }
 
+/** anyhow's `main` prints a propagated error as `Error: <message>` on stderr. */
+export const FETCH_ERROR_PREFIX = "Error: Failed to fetch transaction:";
+// The gRPC status code as printed by tonic's Debug output (`code: NotFound`).
+// Anchored on `code:` so that the word NotFound inside some other status's
+// message does not count, and as a whole word so that `NotFoundX` does not.
+const GRPC_NOT_FOUND = /\bcode: NotFound\b/;
+
+function toLines(text: string): string[] {
+  return text.split("\n").map((line) => line.trim());
+}
+
+/** No verdict lines at all in stdout: no success, no ✗, no FAILED, no Reason. */
+function hasNoVerdict(lines: string[]): boolean {
+  return !lines.some(
+    (l) => l === SUCCESS_LINE || l.startsWith("✓") || l.startsWith("✗") || l.includes("VERIFICATION FAILED") || l.startsWith("Reason:"),
+  );
+}
+
+/**
+ * Exit code 1 with exactly one anyhow `Error:` line on stderr, which is the
+ * transaction-fetch error carrying gRPC NotFound, and no verdict on stdout.
+ */
+function isFetchNotFound(result: ZotsRunResult): boolean {
+  if (result.exitCode !== 1) return false;
+  const out = cleanOutput(result.stdout);
+  const err = cleanOutput(result.stderr);
+  if (out === null || err === null) return false;
+  if (!hasNoVerdict(toLines(out))) return false;
+  const errorLines = toLines(err).filter((l) => l.startsWith("Error:"));
+  return errorLines.length === 1 && errorLines[0]!.startsWith(FETCH_ERROR_PREFIX) && GRPC_NOT_FOUND.test(errorLines[0]!);
+}
+
 export function classifyVerifyOutput(result: ZotsRunResult): VerifyClassification {
-  if (result.spawnFailed || result.timedOut || result.truncated || result.exitCode !== 0) return "error";
+  if (result.spawnFailed || result.timedOut || result.truncated) return "error";
+  if (result.exitCode !== 0) return isFetchNotFound(result) ? "not_found" : "error";
 
   const text = cleanOutput(result.stdout);
   if (text === null) return "error";
 
-  const lines = text.split("\n").map((line) => line.trim());
+  const lines = toLines(text);
   const count = (predicate: (line: string) => boolean) => lines.filter(predicate).length;
 
   const successLines = count((l) => l === SUCCESS_LINE);

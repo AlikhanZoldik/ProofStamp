@@ -2,18 +2,22 @@
  * The only place that spawns zots.
  *
  * - `execFile` with an argument array; never a shell or a command string.
- * - Child env = inherited env + NO_COLOR=1 + ZOTS_NETWORK=testnet. zots needs
+ * - Child env = inherited env + NO_COLOR=1 + ZOTS_NETWORK=<configured network>. zots needs
  *   ZOTS_SEED and the rest of its config from the inherited env.
- * - stdout is returned to the caller for classification only. It is never logged
- *   and never sent to API clients. stderr (tracing logs) is discarded.
+ * - stdout and stderr are returned to the caller for classification only. They
+ *   are never logged and never sent to API clients. stderr carries tracing logs
+ *   and, when a zots command fails with `?`, anyhow's `Error: ...` line.
  * - Never log the child environment or the arguments' surroundings beyond what is here.
  */
 import { execFile } from "node:child_process";
+import type { ZcashNetwork } from "../../../shared/src/network.js";
 
 export interface ZotsRunResult {
   /** Process exit code, or null if it did not exit normally. */
   exitCode: number | null;
   stdout: string;
+  /** Only for classification (anyhow's `Error:` line). Never log or return it. */
+  stderr: string;
   timedOut: boolean;
   /** stdout exceeded the cap, so the process was killed and its output is incomplete. */
   truncated: boolean;
@@ -24,6 +28,8 @@ export interface ZotsRunResult {
 export interface RunOptions {
   timeoutMs: number;
   maxOutputBytes: number;
+  /** Passed to zots as ZOTS_NETWORK. Defaults to testnet. */
+  network?: ZcashNetwork;
 }
 
 export type ZotsRunner = (bin: string, args: string[], options: RunOptions) => Promise<ZotsRunResult>;
@@ -36,14 +42,15 @@ export const runZots: ZotsRunner = (bin, args, options) =>
       {
         timeout: options.timeoutMs,
         maxBuffer: options.maxOutputBytes,
-        env: { ...process.env, NO_COLOR: "1", ZOTS_NETWORK: "testnet" },
+        env: { ...process.env, NO_COLOR: "1", ZOTS_NETWORK: options.network ?? "testnet" },
         windowsHide: true,
         encoding: "utf8",
         shell: false,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
+        const stderrText = typeof stderr === "string" ? stderr : "";
         if (!error) {
-          resolve({ exitCode: 0, stdout, timedOut: false, truncated: false, spawnFailed: false });
+          resolve({ exitCode: 0, stdout, stderr: stderrText, timedOut: false, truncated: false, spawnFailed: false });
           return;
         }
         const err = error as NodeJS.ErrnoException & { code?: string | number; killed?: boolean; signal?: string | null };
@@ -53,6 +60,7 @@ export const runZots: ZotsRunner = (bin, args, options) =>
         resolve({
           exitCode: typeof err.code === "number" ? err.code : null,
           stdout: typeof stdout === "string" ? stdout : "",
+          stderr: stderrText,
           timedOut,
           truncated,
           spawnFailed,
