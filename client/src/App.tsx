@@ -84,7 +84,7 @@ export function App() {
         <p className="lede">
           Your browser computes the file's SHA&#8209;256 fingerprint. ProofStamp writes that fingerprint into an encrypted memo of a shielded
           Zcash transaction and gives you a receipt. Anyone holding the file and the receipt can later check that the file has not changed
-          since. The file never leaves your device.
+          since. The file never leaves your device: stamping sends only the fingerprint, and checking sends the fingerprint with the receipt.
         </p>
         {network === "mainnet" && !simulated && (
           <p className="note note-warn">This server stamps on Zcash mainnet. Every stamp spends real ZEC from the server's wallet.</p>
