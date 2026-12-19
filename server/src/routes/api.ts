@@ -1,9 +1,11 @@
-import { Router, type Response } from "express";
-import type { ApiError, HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
+import { Router, type Request, type Response } from "express";
+import type { ApiError, ApiErrorCode, HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
 import { isSha256Hex } from "../../../shared/src/hash.js";
 import { validateProof } from "../../../shared/src/proof.js";
 import type { AppConfig } from "../config.js";
 import type { StampJobs } from "../jobs/stampJobs.js";
+import { logEvent } from "../log.js";
+import { RateLimiter, rateLimitKey } from "../services/rateLimiter.js";
 import type { Verifier } from "../services/verify.js";
 import { isObjectWithExactKeys, isUuid } from "../validation/body.js";
 
@@ -14,9 +16,31 @@ export interface ApiDeps {
   binaryExists: (path: string | null) => boolean;
 }
 
-function sendError(res: Response, status: number, error: string, message: string) {
-  const body: ApiError = { error, message };
+function sendError(res: Response, status: number, error: ApiErrorCode, message: string, extra: Partial<ApiError> = {}) {
+  const body: ApiError = { error, message, ...extra };
   res.status(status).json(body);
+}
+
+/** Rate-limit key for the client IP as Express sees it (honours `trust proxy`). Never logged. */
+function clientKey(req: Request): string {
+  return rateLimitKey(req.ip ?? req.socket.remoteAddress ?? "unknown");
+}
+
+/** Applies a per-IP limit. Returns false after sending 429. */
+function withinLimit(limiter: RateLimiter, req: Request, res: Response, route: string): boolean {
+  const decision = limiter.hit(clientKey(req));
+  if (decision.allowed) return true;
+  res.setHeader("Retry-After", String(decision.retryAfterSeconds));
+  logEvent("api", "rate_limited", { route });
+  sendError(res, 429, "rate_limited", `Too many requests from your address. Try again in ${formatWait(decision.retryAfterSeconds)}.`, {
+    retryAfterSeconds: decision.retryAfterSeconds,
+  });
+  return false;
+}
+
+function formatWait(seconds: number): string {
+  if (seconds < 90) return `${seconds} seconds`;
+  return `${Math.ceil(seconds / 60)} minutes`;
 }
 
 function verifyReply(res: Response, body: VerifyResponse, httpStatus = 200) {
@@ -29,6 +53,8 @@ const NOT_CONFIGURED =
 export function createApiRouter(deps: ApiDeps): Router {
   const { config, stampJobs, verifier } = deps;
   const router = Router();
+  const stampLimiter = new RateLimiter(config.stampRateLimit);
+  const verifyLimiter = new RateLimiter(config.verifyRateLimit);
 
   const stampReady = () => deps.binaryExists(config.zotsBin) && config.seedConfigured;
 
@@ -54,12 +80,21 @@ export function createApiRouter(deps: ApiDeps): Router {
       return sendError(res, 400, "invalid_hash", "The hash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
     }
     if (!stampReady()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
-
-    const job = stampJobs.create(body.hash);
-    if (!job) {
-      return sendError(res, 429, "busy", "Several stamps are already in progress. Wait for one to finish and try again.");
+    // Duplicate and busy answers spend nothing, so they are checked before the per-IP limit.
+    // The duplicate answer returns the existing job ID to anyone who knows the hash. Hashes are
+    // not secret, so a job ID is no secret either: it only lets someone follow that stamp's status.
+    const created = stampJobs.precheck(body.hash) ?? (withinLimit(stampLimiter, req, res, "stamp") ? stampJobs.create(body.hash) : null);
+    if (!created) return;
+    if (created.kind === "duplicate") {
+      return sendError(res, 409, "already_stamping", "This file is already being stamped. Follow the existing job instead of starting another.", {
+        jobId: created.jobId,
+      });
     }
-    res.status(202).json({ jobId: job.jobId, status: job.status });
+    if (created.kind === "busy") {
+      return sendError(res, 503, "busy", "Several stamps are already in progress on this server. Wait a few minutes and try again.");
+    }
+    logEvent("stamp", "queued", { job: created.job.jobId });
+    res.status(202).json({ jobId: created.job.jobId, status: created.job.status });
   });
 
   router.get("/stamp/:id", (req, res) => {
@@ -98,6 +133,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       });
     }
     if (!stampReady()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
+    if (!withinLimit(verifyLimiter, req, res, "verify")) return;
 
     let outcome;
     try {
@@ -105,7 +141,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     } catch {
       outcome = "error" as const;
     }
-    console.info(`[verify] ${outcome}`);
+    logEvent("verify", "finished", { outcome });
 
     const { network, txid, block_height, block_time } = check.attestation;
     switch (outcome) {

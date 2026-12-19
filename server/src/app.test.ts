@@ -104,7 +104,7 @@ describe("POST /api/stamp", () => {
   });
 
   it("reports a failed job with its safe error message", async () => {
-    const stamper: Stamper = async () => ({ ok: false, error: "Stamping failed: zots exited with code 1." });
+    const stamper: Stamper = async () => ({ ok: false, code: "zots_failed", error: "Stamping failed: zots exited with code 1." });
     const { base, post } = await start({ stamper });
     const { jobId } = (await (await post("/api/stamp", { hash: HASH })).json()) as { jobId: string };
     await new Promise((r) => setTimeout(r, 20));
@@ -112,7 +112,57 @@ describe("POST /api/stamp", () => {
       jobId,
       status: "failed",
       error: "Stamping failed: zots exited with code 1.",
+      errorCode: "zots_failed",
     });
+  });
+
+  it("reports an incomplete job with the broadcast txid and no proof", async () => {
+    const txid = "e".repeat(64);
+    const stamper: Stamper = async () => ({ ok: false, code: "timeout", txid, error: "A transaction was probably broadcast." });
+    const { base, post } = await start({ stamper });
+    const { jobId } = (await (await post("/api/stamp", { hash: HASH })).json()) as { jobId: string };
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await (await fetch(`${base}/api/stamp/${jobId}`)).json()).toEqual({
+      jobId,
+      status: "incomplete",
+      error: "A transaction was probably broadcast.",
+      errorCode: "timeout",
+      txid,
+    });
+  });
+
+  it("answers 409 with the existing job for a hash that is already being stamped", async () => {
+    const stamper: Stamper = () => new Promise(() => {});
+    const { post } = await start({ stamper });
+    const first = (await (await post("/api/stamp", { hash: HASH })).json()) as { jobId: string };
+    const res = await post("/api/stamp", { hash: HASH });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "already_stamping", jobId: first.jobId });
+  });
+
+  it("rate-limits stamp requests per client with 429 and Retry-After", async () => {
+    const stamper: Stamper = async () => ({ ok: false, code: "zots_failed", error: "x" });
+    const { post } = await start({ stamper, env: { PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "2" } });
+    expect((await post("/api/stamp", { hash: HASH })).status).toBe(202);
+    expect((await post("/api/stamp", { hash: OTHER })).status).toBe(202);
+    const res = await post("/api/stamp", { hash: "d".repeat(64) });
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await res.json()).toMatchObject({ error: "rate_limited", retryAfterSeconds: expect.any(Number) });
+  });
+
+  it("does not count duplicate requests against the limit", async () => {
+    const stamper: Stamper = () => new Promise(() => {});
+    const { post } = await start({ stamper, env: { PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "2" } });
+    expect((await post("/api/stamp", { hash: HASH })).status).toBe(202);
+    for (let i = 0; i < 3; i++) expect((await post("/api/stamp", { hash: HASH })).status).toBe(409);
+    expect((await post("/api/stamp", { hash: OTHER })).status).toBe(202);
+  });
+
+  it("does not count invalid stamp requests against the limit", async () => {
+    const { post } = await start({ env: { PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "1" } });
+    for (let i = 0; i < 3; i++) expect((await post("/api/stamp", { hash: "nope" })).status).toBe(400);
+    expect((await post("/api/stamp", { hash: HASH })).status).toBe(202);
   });
 
   it.each([
@@ -140,12 +190,12 @@ describe("POST /api/stamp", () => {
     expect(stamper).not.toHaveBeenCalled();
   });
 
-  it("limits the number of active stamp jobs", async () => {
+  it("limits the number of active stamp jobs across all clients", async () => {
     const stamper: Stamper = () => new Promise(() => {});
     const { post } = await start({ stamper });
     const statuses = [];
-    for (let i = 0; i < 4; i++) statuses.push((await post("/api/stamp", { hash: HASH })).status);
-    expect(statuses).toEqual([202, 202, 202, 429]);
+    for (const c of ["1", "2", "3", "4"]) statuses.push((await post("/api/stamp", { hash: c.repeat(64) })).status);
+    expect(statuses).toEqual([202, 202, 202, 503]);
   });
 
   it("returns 404 for unknown or malformed job IDs", async () => {
@@ -207,6 +257,16 @@ describe("POST /api/verify", () => {
     const body = await (await post("/api/verify", { proof: confirmedProof, fileHash: HASH })).json();
     expect(body.status).toBe(outcome);
     expect(body.recorded).toBeUndefined();
+  });
+
+  it("rate-limits verify requests that would reach zots", async () => {
+    const { post, verify } = await start({ env: { PROOFSTAMP_ENABLE_LIVE_VERIFY: "true", PROOFSTAMP_VERIFY_LIMIT_PER_HOUR: "1" } });
+    expect((await post("/api/verify", { proof: confirmedProof, fileHash: HASH })).status).toBe(200);
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH });
+    expect(res.status).toBe(429);
+    expect(verify).toHaveBeenCalledOnce();
+    // Comparing hashes alone never reaches zots and is not limited.
+    expect(await (await post("/api/verify", { proof: confirmedProof, fileHash: OTHER })).json()).toMatchObject({ status: "modified" });
   });
 
   it("maps a throwing verifier to error", async () => {

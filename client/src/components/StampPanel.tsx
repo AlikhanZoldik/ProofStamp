@@ -48,8 +48,9 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
           setRun({ phase: "done", proof: job.proof, fileName: fileName.current });
           return;
         }
-        if (job.status === "failed") {
-          setRun({ phase: "failed", message: job.error ?? "Stamping failed." });
+        if (job.status === "failed" || job.status === "incomplete") {
+          const txid = job.status === "incomplete" && job.txid ? ` Transaction ID: ${job.txid}.` : "";
+          setRun({ phase: "failed", message: (job.error ?? "Stamping failed.") + txid });
           return;
         }
         setRun((r) => (r.phase === "waiting" ? { ...r, status: job.status } : r));

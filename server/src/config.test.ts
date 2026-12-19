@@ -43,6 +43,22 @@ describe("loadConfig", () => {
     expect(loadConfig({ ZOTS_SEED: "   " }).seedConfigured).toBe(false);
   });
 
+  it("has default per-IP limits that can be changed or turned off", () => {
+    expect(loadConfig({}).stampRateLimit).toEqual({ max: 6, windowMs: 3_600_000 });
+    expect(loadConfig({}).verifyRateLimit.max).toBe(60);
+    expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "0" }).stampRateLimit.max).toBe(0);
+    expect(loadConfig({ PROOFSTAMP_VERIFY_LIMIT_PER_HOUR: " 5 " }).verifyRateLimit.max).toBe(5);
+    for (const bad of ["-1", "1.5", "ten", "1e3"]) {
+      expect(() => loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: bad })).toThrow(ConfigError);
+    }
+  });
+
+  it("trusts a proxy only for the exact value true", () => {
+    expect(loadConfig({}).trustProxy).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_TRUST_PROXY: "1" }).trustProxy).toBe(false);
+    expect(loadConfig({ PROOFSTAMP_TRUST_PROXY: "true" }).trustProxy).toBe(true);
+  });
+
   it("requires ZOTS_BIN to be an absolute path", () => {
     expect(() => loadConfig({ ZOTS_BIN: "zots" })).toThrow(ConfigError);
     expect(loadConfig({ ZOTS_BIN: ABS_BIN }).zotsBin).toBe(ABS_BIN);

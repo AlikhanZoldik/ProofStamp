@@ -29,7 +29,7 @@ const app = createApp({
   staticDir: resolve(process.cwd(), "dist/client"),
 });
 
-app.listen(config.port, config.host, () => {
+const server = app.listen(config.port, config.host, () => {
   // Readiness booleans only, never paths or values.
   const found = binaryExists(config.zotsBin);
   console.info(`ProofStamp listening on http://${config.host}:${config.port} (testnet)`);
@@ -37,4 +37,9 @@ app.listen(config.port, config.host, () => {
     `  zots binary found: ${found} | seed configured: ${config.seedConfigured} | live verify: ${config.liveVerifyEnabled ? "enabled" : "disabled (verification_not_ready)"}`,
   );
   console.info("  Stamp jobs are kept in memory and are lost on restart.");
+});
+server.on("error", (error: NodeJS.ErrnoException) => {
+  // The code (EADDRINUSE, EACCES, ...) only; never paths or environment values.
+  console.error(`[server] could not listen on ${config.host}:${config.port} (${error.code ?? "unknown error"})`);
+  process.exit(1);
 });

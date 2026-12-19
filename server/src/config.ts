@@ -6,6 +6,7 @@
  */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import type { RateLimitRule } from "./services/rateLimiter.js";
 
 export interface AppConfig {
   /** Absolute path to the zots binary, or null when ZOTS_BIN is unset. */
@@ -23,9 +24,20 @@ export interface AppConfig {
   /** zots stamp polls up to 10 x 30 s after syncing, so allow well over 5 minutes. */
   stampTimeoutMs: number;
   verifyTimeoutMs: number;
-  /** Cap on captured stdout. Larger output counts as truncated, so the result is an error. */
+  /** Cap on captured stdout and stderr. Larger output counts as truncated, so the result is an error. */
   maxOutputBytes: number;
+  /** Per-IP limit on POST /api/stamp. Each stamp spends wallet funds. */
+  stampRateLimit: RateLimitRule;
+  /** Per-IP limit on POST /api/verify. A verify that reaches zots syncs the wallet. */
+  verifyRateLimit: RateLimitRule;
+  /**
+   * Take the client IP from the first X-Forwarded-For hop. Turn on only behind a
+   * reverse proxy you control; otherwise clients could pick their own IP.
+   */
+  trustProxy: boolean;
 }
+
+const HOUR_MS = 60 * 60_000;
 
 export class ConfigError extends Error {}
 
@@ -59,7 +71,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
     stampTimeoutMs: 15 * 60_000,
     verifyTimeoutMs: 3 * 60_000,
     maxOutputBytes: 256 * 1024,
+    stampRateLimit: { max: perHour(env, "PROOFSTAMP_STAMP_LIMIT_PER_HOUR", 6), windowMs: HOUR_MS },
+    verifyRateLimit: { max: perHour(env, "PROOFSTAMP_VERIFY_LIMIT_PER_HOUR", 60), windowMs: HOUR_MS },
+    trustProxy: env.PROOFSTAMP_TRUST_PROXY === "true",
   };
+}
+
+/** A whole number of requests per hour; 0 turns the limit off. */
+function perHour(env: Env, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value)) throw new ConfigError(`${name} must be a whole number (0 turns the limit off).`);
+  return value;
 }
 
 /** True when the configured path exists and is a regular file. Never throws. */

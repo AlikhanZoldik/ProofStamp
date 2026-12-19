@@ -3,8 +3,9 @@
  * Stamps run one at a time through the shared zots queue.
  */
 import { randomUUID } from "node:crypto";
-import type { StampJobResponse, StampJobStatus } from "../../../shared/src/api.js";
+import type { StampErrorCode, StampJobResponse, StampJobStatus } from "../../../shared/src/api.js";
 import type { ZotsProof } from "../../../shared/src/proof.js";
+import { logError, logEvent } from "../log.js";
 import type { Stamper } from "../services/stamp.js";
 import type { SerialQueue } from "./serialQueue.js";
 
@@ -15,14 +16,24 @@ interface StampJob {
   createdAt: number;
   proof?: ZotsProof;
   error?: string;
+  errorCode?: StampErrorCode;
+  txid?: string;
 }
 
 export interface StampJobLimits {
-  /** Pending plus running jobs allowed at once. Each stamp spends testnet funds and takes minutes. */
+  /** Pending plus running jobs allowed at once. Each stamp spends funds and takes minutes. */
   maxActive: number;
   /** Total jobs kept in memory; the oldest finished jobs are dropped first. */
   maxStored: number;
 }
+
+export type CreateResult =
+  | { kind: "created"; job: StampJobResponse }
+  /** A job for the same hash is already pending or running. */
+  | { kind: "duplicate"; jobId: string }
+  | { kind: "busy" };
+
+const isActive = (job: StampJob) => job.status === "pending" || job.status === "running";
 
 export class StampJobs {
   private readonly jobs = new Map<string, StampJob>();
@@ -33,14 +44,23 @@ export class StampJobs {
     private readonly limits: StampJobLimits = { maxActive: 3, maxStored: 200 },
   ) {}
 
-  /** Returns null when too many jobs are already active. */
-  create(hash: string): StampJobResponse | null {
-    if (this.activeCount() >= this.limits.maxActive) return null;
+  /** Why a stamp for `hash` cannot start right now, or null if it can. Creates nothing. */
+  precheck(hash: string): Exclude<CreateResult, { kind: "created" }> | null {
+    for (const job of this.jobs.values()) {
+      if (isActive(job) && job.hash === hash) return { kind: "duplicate", jobId: job.id };
+    }
+    if (this.activeCount() >= this.limits.maxActive) return { kind: "busy" };
+    return null;
+  }
+
+  create(hash: string): CreateResult {
+    const blocked = this.precheck(hash);
+    if (blocked) return blocked;
     this.evictFinished();
     const job: StampJob = { id: randomUUID(), hash, status: "pending", createdAt: Date.now() };
     this.jobs.set(job.id, job);
     void this.queue.run(() => this.execute(job));
-    return toResponse(job);
+    return { kind: "created", job: toResponse(job) };
   }
 
   get(id: string): StampJobResponse | null {
@@ -50,34 +70,38 @@ export class StampJobs {
 
   private async execute(job: StampJob): Promise<void> {
     job.status = "running";
+    const started = Date.now();
     try {
       const result = await this.stamper(job.hash);
       if (result.ok) {
         job.status = "succeeded";
         job.proof = result.proof;
       } else {
-        job.status = "failed";
+        job.status = result.txid ? "incomplete" : "failed";
         job.error = result.error;
+        job.errorCode = result.code;
+        if (result.txid) job.txid = result.txid;
       }
     } catch {
       job.status = "failed";
       job.error = "Stamping failed because of an unexpected server error.";
+      job.errorCode = "server_error";
     }
-    // Log the job status only: never CLI output, hashes or environment values.
-    console.info(`[stamp ${job.id}] ${job.status}`);
+    // Status, code and duration only: never CLI output, hashes, txids or environment values.
+    const fields = { job: job.id, status: job.status, code: job.errorCode ?? null, seconds: Math.round((Date.now() - started) / 1000) };
+    if (job.status === "succeeded") logEvent("stamp", "finished", fields);
+    else logError("stamp", "finished", fields);
   }
 
   private activeCount(): number {
     let n = 0;
-    for (const job of this.jobs.values()) if (job.status === "pending" || job.status === "running") n++;
+    for (const job of this.jobs.values()) if (isActive(job)) n++;
     return n;
   }
 
   private evictFinished(): void {
     if (this.jobs.size < this.limits.maxStored) return;
-    const finished = [...this.jobs.values()]
-      .filter((j) => j.status === "succeeded" || j.status === "failed")
-      .sort((a, b) => a.createdAt - b.createdAt);
+    const finished = [...this.jobs.values()].filter((j) => !isActive(j)).sort((a, b) => a.createdAt - b.createdAt);
     for (const job of finished) {
       if (this.jobs.size < this.limits.maxStored) break;
       this.jobs.delete(job.id);
@@ -86,10 +110,12 @@ export class StampJobs {
 }
 
 function toResponse(job: StampJob): StampJobResponse {
-  return {
-    jobId: job.id,
-    status: job.status,
-    ...(job.status === "succeeded" && job.proof ? { proof: job.proof } : {}),
-    ...(job.status === "failed" && job.error ? { error: job.error } : {}),
-  };
+  const response: StampJobResponse = { jobId: job.id, status: job.status };
+  if (job.status === "succeeded" && job.proof) response.proof = job.proof;
+  if ((job.status === "failed" || job.status === "incomplete") && job.error) {
+    response.error = job.error;
+    if (job.errorCode) response.errorCode = job.errorCode;
+  }
+  if (job.status === "incomplete" && job.txid) response.txid = job.txid;
+  return response;
 }
