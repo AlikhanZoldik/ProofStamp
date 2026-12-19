@@ -2,9 +2,10 @@ import { Router, type Request, type Response } from "express";
 import type { ApiError, ApiErrorCode, HealthResponse, StampBlocker, VerifyResponse, WalletState } from "../../../shared/src/api.js";
 import { isSha256Hex } from "../../../shared/src/hash.js";
 import { isSimulatedTxid } from "../../../shared/src/network.js";
-import { validateProof } from "../../../shared/src/proof.js";
+import { batchProblem, buildMerkleTree } from "../../../shared/src/merkle.js";
+import { batchPathLeadsToRoot, validateReceipt } from "../../../shared/src/receipt.js";
 import type { AppConfig } from "../config.js";
-import type { StampJobs } from "../jobs/stampJobs.js";
+import type { StampBatch, StampJobs } from "../jobs/stampJobs.js";
 import { logEvent } from "../log.js";
 import { RateLimiter, rateLimitKey } from "../services/rateLimiter.js";
 import type { Verifier } from "../services/verify.js";
@@ -114,6 +115,33 @@ export function createApiRouter(deps: ApiDeps): Router {
     res.json(body);
   });
 
+  /** Common tail of single and batch stamping: `hash` is what zots stamps. */
+  function startStamp(req: Request, res: Response, hash: string, batch?: StampBatch) {
+    // Duplicate and busy answers spend nothing, so they are checked before the per-IP limit.
+    // The duplicate answer returns the existing job ID to anyone who knows the hash. Hashes are
+    // not secret, so a job ID is no secret either: it only lets someone follow that stamp's status.
+    const created = stampJobs.precheck(hash) ?? (withinLimit(stampLimiter, req, res, "stamp") ? stampJobs.create(hash, batch) : null);
+    if (!created) return;
+    if (created.kind === "duplicate") {
+      const what = batch ? "This batch is" : "This file is";
+      return sendError(res, 409, "already_stamping", `${what} already being stamped. Follow the existing job instead of starting another.`, {
+        jobId: created.jobId,
+      });
+    }
+    if (created.kind === "busy") {
+      return sendError(res, 503, "busy", "Several stamps are already in progress on this server. Wait a few minutes and try again.");
+    }
+    logEvent("stamp", "queued", { job: created.job.jobId, files: batch ? batch.leaves.length : 1 });
+    res.status(202).json({ jobId: created.job.jobId, status: created.job.status, ...(batch ? { batchSize: batch.leaves.length } : {}), ...mark });
+  }
+
+  function refuseIfBlocked(res: Response): boolean {
+    const blocker = stampBlocker();
+    if (!blocker) return false;
+    sendError(res, 503, blocker.code === "not_configured" ? "not_configured" : "wallet_not_ready", blocker.message);
+    return true;
+  }
+
   router.post("/stamp", (req, res) => {
     const body: unknown = req.body;
     if (!isObjectWithExactKeys(body, ["hash"])) {
@@ -122,23 +150,21 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (!isSha256Hex(body.hash)) {
       return sendError(res, 400, "invalid_hash", "The hash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
     }
-    const blocker = stampBlocker();
-    if (blocker) return sendError(res, 503, blocker.code === "not_configured" ? "not_configured" : "wallet_not_ready", blocker.message);
-    // Duplicate and busy answers spend nothing, so they are checked before the per-IP limit.
-    // The duplicate answer returns the existing job ID to anyone who knows the hash. Hashes are
-    // not secret, so a job ID is no secret either: it only lets someone follow that stamp's status.
-    const created = stampJobs.precheck(body.hash) ?? (withinLimit(stampLimiter, req, res, "stamp") ? stampJobs.create(body.hash) : null);
-    if (!created) return;
-    if (created.kind === "duplicate") {
-      return sendError(res, 409, "already_stamping", "This file is already being stamped. Follow the existing job instead of starting another.", {
-        jobId: created.jobId,
-      });
+    if (refuseIfBlocked(res)) return;
+    startStamp(req, res, body.hash);
+  });
+
+  router.post("/stamp/batch", async (req, res) => {
+    const body: unknown = req.body;
+    if (!isObjectWithExactKeys(body, ["hashes"]) || !Array.isArray(body.hashes)) {
+      return sendError(res, 400, "invalid_request", 'Send a JSON body of the form { "hashes": ["<64 lowercase hex>", ...] }.');
     }
-    if (created.kind === "busy") {
-      return sendError(res, 503, "busy", "Several stamps are already in progress on this server. Wait a few minutes and try again.");
-    }
-    logEvent("stamp", "queued", { job: created.job.jobId });
-    res.status(202).json({ jobId: created.job.jobId, status: created.job.status, ...mark });
+    const problem = batchProblem(body.hashes);
+    if (problem) return sendError(res, 400, "invalid_hash", problem);
+    if (refuseIfBlocked(res)) return;
+    const leaves = [...(body.hashes as string[])];
+    const tree = await buildMerkleTree(leaves);
+    startStamp(req, res, tree.root, { leaves, paths: tree.paths });
   });
 
   router.get("/stamp/:id", (req, res) => {
@@ -159,25 +185,39 @@ export function createApiRouter(deps: ApiDeps): Router {
       return sendError(res, 400, "invalid_hash", "fileHash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
     }
 
-    const check = validateProof(body.proof, config.network);
-    if (!check.ok) {
-      return reply(res, { status: "invalid_proof", message: "This is not a valid ProofStamp .zots proof.", errors: check.errors }, 400);
+    const receipt = validateReceipt(body.proof, config.network);
+    if (!receipt.ok) {
+      return reply(res, { status: "invalid_proof", message: "This is not a valid ProofStamp receipt.", errors: receipt.errors }, 400);
     }
-    if (check.proof.hash !== body.fileHash) {
-      return reply(res, { status: "modified", message: "The file does not match the proof. It has changed since it was stamped, or it is a different file." });
+    const isBatch = receipt.kind === "batch";
+    const batchMark = isBatch ? ({ batch: true } as const) : {};
+    const answer = (body: VerifyResponse, httpStatus = 200) => reply(res, { ...body, ...batchMark }, httpStatus);
+    if (isBatch && !(await batchPathLeadsToRoot(receipt.receipt))) {
+      return answer(
+        { status: "invalid_proof", message: "This batch receipt is damaged: its Merkle path does not lead to the stamped root.", errors: ["Merkle path does not match."] },
+        400,
+      );
     }
+    if (receipt.fileHash !== body.fileHash) {
+      return answer({
+        status: "modified",
+        message: "The file does not match the receipt. It has changed since it was stamped, or it is a different file.",
+      });
+    }
+    // From here on, only the zots proof matters; for a batch it is the proof of the root.
+    const check = receipt.proofCheck;
     if (check.state === "pending") {
-      return reply(res, { status: "pending", message: "This proof has no attestation yet, so there is nothing to check on-chain." });
+      return answer({ status: "pending", message: "This proof has no attestation yet, so there is nothing to check on-chain." });
     }
     if (!config.simulate && isSimulatedTxid(check.attestation.txid)) {
       // A receipt from a ProofStamp server in simulation mode: its transaction never existed.
-      return reply(res, {
+      return answer({
         status: "not_found",
         message: "This receipt was made by a ProofStamp server in simulation mode. Its transaction never existed on any chain.",
       });
     }
     if (!onChainCheckEnabled()) {
-      return reply(res, {
+      return answer({
         status: "verification_not_ready",
         message:
           "The file matches the proof's hash. On-chain checking is switched off on this server until its zots output parser has been confirmed against real CLI output.",
@@ -198,7 +238,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     const { network, txid, block_height, block_time } = check.attestation;
     switch (outcome) {
       case "valid":
-        return reply(res, {
+        return answer({
           status: "valid",
           message: config.simulate
             ? "SIMULATED: the fake zots found this hash in its pretend transaction. Nothing was checked on a real chain."
@@ -206,14 +246,14 @@ export function createApiRouter(deps: ApiDeps): Router {
           recorded: { network, txid, block_height, block_time },
         });
       case "not_found":
-        return reply(res, { status: "not_found", message: `The transaction in this proof was not found on ${where}.` });
+        return answer({ status: "not_found", message: `The transaction in this proof was not found on ${where}.` });
       case "cannot_verify":
-        return reply(res, {
+        return answer({
           status: "cannot_verify",
           message: "This server's wallet cannot read the transaction. The proof was probably issued by a different ProofStamp server; verify it there.",
         });
       default:
-        return reply(res, { status: "error", message: "Verification did not give a clear result. The proof is not confirmed as valid." });
+        return answer({ status: "error", message: "Verification did not give a clear result. The proof is not confirmed as valid." });
     }
   });
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
-import { MAX_PROOF_BYTES, parseProofText, type ProofCheck } from "../../../shared/src/proof.js";
+import { MAX_PROOF_BYTES } from "../../../shared/src/proof.js";
+import { parseReceiptText, type ReceiptCheck } from "../../../shared/src/receipt.js";
 import { api } from "../lib/api";
 import { MAX_FILE_BYTES, formatBytes } from "../lib/hashFile";
 import { DropZone } from "./DropZone";
@@ -8,7 +9,7 @@ import { Fingerprint } from "./Fingerprint";
 import { useHashedFile } from "./useHashedFile";
 import { Verdict } from "./Verdict";
 
-type LoadedProof = { file: File; check: ProofCheck } | { file: File; readError: string } | null;
+type LoadedProof = { file: File; check: ReceiptCheck } | { file: File; readError: string } | null;
 
 type Outcome =
   | { kind: "idle" }
@@ -33,19 +34,20 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
     setOutcome({ kind: "idle" });
   }
 
-  async function onChooseDoc(file: File | null) {
+  async function onChooseDoc(files: File[]) {
     reset();
-    await chooseDoc(file);
+    await chooseDoc(files[0] ?? null);
   }
 
-  async function onChooseProof(file: File | null) {
+  async function onChooseProof(files: File[]) {
     reset();
+    const file = files[0];
     if (!file) return setProof(null);
     if (file.size > MAX_PROOF_BYTES) {
-      return setProof({ file, readError: `This file is ${formatBytes(file.size)}; a .zots receipt is well under ${formatBytes(MAX_PROOF_BYTES)}.` });
+      return setProof({ file, readError: `This file is ${formatBytes(file.size)}; a receipt is well under ${formatBytes(MAX_PROOF_BYTES)}.` });
     }
     try {
-      setProof({ file, check: parseProofText(await file.text(), health?.network ?? "testnet") });
+      setProof({ file, check: parseReceiptText(await file.text(), health?.network ?? "testnet") });
     } catch {
       setProof({ file, readError: "The receipt could not be read. Try choosing it again." });
     }
@@ -60,12 +62,13 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
     if (doc.state !== "ready" || !validProof) return;
     const mine = ++ticket.current;
     // The comparison happens here first: a mismatch never needs the server.
-    if (doc.digest !== validProof.proof.hash) {
-      return setOutcome({ kind: "result", response: health?.simulated ? { ...MODIFIED, simulated: true } : MODIFIED });
+    if (doc.digest !== validProof.fileHash) {
+      const response: VerifyResponse = { ...MODIFIED, ...(validProof.kind === "batch" ? { batch: true } : {}) };
+      return setOutcome({ kind: "result", response: health?.simulated ? { ...response, simulated: true } : response });
     }
     setOutcome({ kind: "checking" });
     try {
-      const response = await api.verify(validProof.proof, doc.digest);
+      const response = await api.verify(validProof.kind === "batch" ? validProof.receipt : validProof.proofCheck.proof, doc.digest);
       if (mine === ticket.current) setOutcome({ kind: "result", response });
     } catch (error) {
       if (mine === ticket.current) setOutcome({ kind: "failed", message: error instanceof Error ? error.message : "The check could not be completed." });
@@ -78,7 +81,7 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
         <DropZone
           label="Document"
           hint={<>The original file, up to {formatBytes(MAX_FILE_BYTES)}. It is fingerprinted in your browser and never uploaded.</>}
-          file={doc.state === "empty" ? null : doc.file}
+          files={doc.state === "empty" ? [] : [doc.file]}
           onChoose={onChooseDoc}
           status={
             doc.state === "hashing" ? (
@@ -89,10 +92,10 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
           }
         />
         <DropZone
-          label="Receipt (.zots)"
-          hint="The .zots file saved when the document was stamped."
-          accept=".zots,application/json"
-          file={proof?.file ?? null}
+          label="Receipt"
+          hint="The receipt saved when the document was stamped: a .zots file, or a .proofstamp.json file for a document stamped in a batch."
+          accept=".zots,.json,application/json"
+          files={proof ? [proof.file] : []}
           onChoose={onChooseProof}
           status={
             proof && "readError" in proof ? (
@@ -106,7 +109,9 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
                   ))}
                 </ul>
               </div>
-            ) : validProof?.state === "pending" ? (
+            ) : validProof?.kind === "batch" ? (
+              <p className="note">Batch receipt: this document was stamped together with others in one transaction. It is checked on its own.</p>
+            ) : validProof?.proofCheck.state === "pending" ? (
               <p className="note note-warn">This receipt has no attestation, so it was never confirmed on-chain.</p>
             ) : null
           }
@@ -116,9 +121,9 @@ export function VerifyPanel({ health }: { health: HealthResponse | null }) {
       {(doc.state === "ready" || validProof) && (
         <div className="compare">
           {doc.state === "ready" && (
-            <Fingerprint label="Document" value={doc.digest} compareTo={validProof ? validProof.proof.hash : undefined} />
+            <Fingerprint label="Document" value={doc.digest} compareTo={validProof ? validProof.fileHash : undefined} />
           )}
-          {validProof && <Fingerprint label="Receipt" value={validProof.proof.hash} compareTo={doc.state === "ready" ? doc.digest : undefined} />}
+          {validProof && <Fingerprint label="Receipt" value={validProof.fileHash} compareTo={doc.state === "ready" ? doc.digest : undefined} />}
         </div>
       )}
 

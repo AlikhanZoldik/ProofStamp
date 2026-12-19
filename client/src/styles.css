@@ -514,6 +514,63 @@ code {
   justify-self: stretch;
 }
 
+.button-small {
+  padding: 6px 12px;
+  font-size: 0.88rem;
+}
+
+/* Batch: the chosen files and, after stamping, one receipt per file */
+.batch-list {
+  display: grid;
+  gap: 10px;
+}
+
+.batch-files,
+.receipt-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  list-style: none;
+}
+
+.batch-files li,
+.receipt-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.batch-files li + li,
+.receipt-list li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.batch-files {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.batch-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-digest {
+  flex: none;
+  color: var(--slate);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
 /* Notes and callouts */
 .note {
   max-width: 68ch;

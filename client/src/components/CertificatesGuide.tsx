@@ -13,10 +13,10 @@ export function CertificatesGuide({ onGo }: { onGo: (tab: "stamp" | "verify") =>
           <ol className="guide-steps">
             <li>Produce the final PDF of each certificate. Any later edit, even re-saving, changes its fingerprint.</li>
             <li>
-              Stamp each PDF on your own ProofStamp server. Only the SHA-256 fingerprint leaves your computer, and on-chain it sits in an
-              encrypted memo.
+              Stamp the PDFs on your own ProofStamp server: one at a time, or a whole class of up to 64 in one transaction. Only the SHA-256
+              fingerprints leave your computer, and on-chain they sit in an encrypted memo.
             </li>
-            <li>Send the graduate the PDF together with its .zots receipt.</li>
+            <li>Send each graduate their PDF together with its receipt. A batch receipt shows only hashes, never the other graduates' files or names.</li>
             <li>Publish the address of your ProofStamp server, for example on your verification page, so that others know where to check.</li>
           </ol>
           <button type="button" className="button" onClick={() => onGo("stamp")}>

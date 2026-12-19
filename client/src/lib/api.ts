@@ -1,5 +1,6 @@
 import type { ApiError, ApiErrorCode, HealthResponse, StampJobResponse, VerifyResponse } from "../../../shared/src/api.js";
 import type { ZotsProof } from "../../../shared/src/proof.js";
+import type { BatchReceipt } from "../../../shared/src/receipt.js";
 
 export class ApiRequestError extends Error {
   constructor(
@@ -50,6 +51,9 @@ const json = (body: unknown): RequestInit => ({
 export const api = {
   health: () => request<HealthResponse>("/api/health"),
   startStamp: (hash: string) => request<Pick<StampJobResponse, "jobId" | "status">>("/api/stamp", json({ hash })),
+  /** Digests only, in file order; file names stay in the browser. */
+  startBatchStamp: (hashes: string[]) =>
+    request<Pick<StampJobResponse, "jobId" | "status" | "batchSize">>("/api/stamp/batch", json({ hashes })),
   stampJob: (jobId: string) => request<StampJobResponse>(`/api/stamp/${encodeURIComponent(jobId)}`),
-  verify: (proof: ZotsProof, fileHash: string) => request<VerifyResponse>("/api/verify", json({ proof, fileHash })),
+  verify: (proof: ZotsProof | BatchReceipt, fileHash: string) => request<VerifyResponse>("/api/verify", json({ proof, fileHash })),
 };

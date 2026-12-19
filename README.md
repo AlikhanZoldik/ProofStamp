@@ -44,8 +44,8 @@ The app has a **Certificates** tab that walks through this scenario.
 **The issuer**, for example a university:
 
 1. Produces the final PDF of each certificate. Any later edit, even re-saving, changes its fingerprint.
-2. Stamps each PDF on its own ProofStamp server. Only the fingerprint leaves the registrar's computer.
-3. Sends the graduate the PDF together with its `.zots` receipt.
+2. Stamps the PDFs on its own ProofStamp server, one at a time or the whole class in one transaction ([batch stamping](#batch-stamping-many-files-one-transaction)). Only fingerprints leave the registrar's computer.
+3. Sends each graduate the PDF together with its receipt.
 4. Publishes the address of its ProofStamp server, for example on its official verification page.
 
 **The holder or an employer:**
@@ -109,6 +109,29 @@ A receipt is a small JSON file:
   ]
 }
 ```
+
+### Batch stamping: many files, one transaction
+
+Choose 2 to 64 files together and they share one stamp. This suits a university issuing a whole graduating class at once.
+
+1. The browser hashes each file. Only the digests go to the server, in order; file names stay in the browser.
+2. The server builds a Merkle tree over the digests and stamps only the root with zots, so it is one transaction and one fee.
+   - Leaves are `SHA-256(0x00 ‖ digest)` and inner nodes `SHA-256(0x01 ‖ left ‖ right)`, the RFC 6962 domain separation.
+   - A node without a partner is carried up a level rather than duplicated.
+3. Each file gets its own receipt, `<name>.proofstamp.json`. This is ProofStamp's format, not something zots reads:
+   ```json
+   {
+     "proofstamp_batch": 1,
+     "leaf_hash": "<64-hex SHA-256 of this file>",
+     "path": [{ "side": "left", "hash": "<64-hex>" }, { "side": "right", "hash": "<64-hex>" }],
+     "zots": { "version": 1, "hash": "<Merkle root>", "hash_algorithm": "sha256", "attestations": [ … ] }
+   }
+   ```
+4. Checking takes one file and its receipt; the other files are not needed.
+   - The server compares the file with `leaf_hash`. A changed file is *Modified*.
+   - It recomputes the root from the path and requires it to equal `zots.hash`. A tampered receipt is *Not a receipt*.
+   - Only then does it run `zots verify` on the inner proof.
+   - A receipt reveals only sibling hashes from the tree, never the other files or their names.
 
 ## Run it
 
@@ -229,8 +252,9 @@ All settings come from environment variables; `.env.example` lists them with saf
 |---|---|---|
 | `GET /api/health` | none | `{ status, network, simulated, zotsVersion, zotsBinaryFound, seedConfigured, stampReady, wallet, stampBlocker, liveVerifyEnabled }`. `wallet` is the last wallet check as a state code; `stampBlocker` is `{ code, message }` explaining why `stampReady` is false. No paths, balances or secret values. `liveVerifyEnabled` reports the real-output gate only; in demo mode checks run on the fake zots even while it is `false` |
 | `POST /api/stamp` | `{ "hash": "<64 lowercase hex>" }` | `202 { jobId, status }` |
-| `GET /api/stamp/:id` | none | `{ jobId, status, proof?, error?, errorCode?, txid? }` |
-| `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>" }` | `{ status, message, recorded?, errors? }` |
+| `POST /api/stamp/batch` | `{ "hashes": ["<64 lowercase hex>", …] }` (2 to 64, distinct) | `202 { jobId, status, batchSize }` |
+| `GET /api/stamp/:id` | none | `{ jobId, status, proof?, error?, errorCode?, txid?, batchSize?, receipts? }`; `receipts` holds one batch receipt per file, in request order |
+| `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>" }`; `proof` is a `.zots` proof or a batch receipt | `{ status, message, recorded?, errors?, batch? }` |
 
 - **Stamp job statuses:** `pending`, `running`, `succeeded` (with `proof`), `failed`, and `incomplete`. An incomplete job has a `txid`: a transaction was probably sent, but there is no receipt. `errorCode` is one of `timeout`, `zots_failed`, `bad_proof` or `server_error`.
 - **Verify statuses:**
@@ -253,7 +277,7 @@ All settings come from environment variables; `.env.example` lists them with saf
 | 409 | `already_stamping` | This hash is already queued or running; the body includes its `jobId` |
 | 413 | `too_large` | Body over 32 KB |
 | 429 | `rate_limited` | Per-IP limit reached; `Retry-After` header and `retryAfterSeconds` |
-| 503 | `not_configured`, `busy` | zots not configured, or three stamps already active |
+| 503 | `not_configured`, `wallet_not_ready`, `busy` | zots not configured, the issuer wallet not synced or funded (see `stampBlocker` in health), or three stamps already active |
 | 500 | `server_error` | Unexpected; details are never returned |
 
 ```bash
@@ -265,7 +289,8 @@ curl -s -X POST http://127.0.0.1:8787/api/stamp \
 ## Project structure and tests
 
 ```text
-shared/src/        hash and .zots receipt validation, network and explorer helpers, API types
+shared/src/        hash and .zots receipt validation, Merkle tree and batch receipts,
+                   network and explorer helpers, API types
 server/src/
   config.ts        environment parsing, network guard, gates
   log.ts           the redacting logger
@@ -301,9 +326,8 @@ Disclosed in the spirit of the hackathon:
 ## Roadmap
 
 1. Run a real testnet stamp end to end with an NU8-compatible zots, capture sanitized `zots verify` output as a fixture test, then enable live checking.
-2. **Batch stamping:** build a Merkle tree of many fingerprints in the browser and stamp only the root, so one transaction covers a whole graduating class.
-3. **Independent checks:** let issuers publish a viewing key so that anyone can check receipts without the issuer's server, once zots supports it.
-4. Persistent jobs and a revocation list for issuers.
+2. **Independent checks:** let issuers publish a viewing key so that anyone can check receipts without the issuer's server, once zots supports it.
+3. Persistent jobs and a revocation list for issuers.
 
 ## Credits
 

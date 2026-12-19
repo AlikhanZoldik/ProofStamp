@@ -62,6 +62,11 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
             </dd>
           </dl>
           <p className="note note-quiet">Block height and time: recorded in proof (not verified by zots).</p>
+          {response.batch && (
+            <p className="note note-quiet">
+              Stamped in a batch: the document's fingerprint leads through the receipt's Merkle path to the root that was stamped.
+            </p>
+          )}
         </>
       )}
     </section>

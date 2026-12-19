@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { StampErrorCode, StampJobResponse, StampJobStatus } from "../../../shared/src/api.js";
+import type { PathStep } from "../../../shared/src/merkle.js";
 import type { ZotsProof } from "../../../shared/src/proof.js";
 import { logError, logEvent } from "../log.js";
 import type { Stamper } from "../services/stamp.js";
@@ -18,6 +19,13 @@ interface StampJob {
   error?: string;
   errorCode?: StampErrorCode;
   txid?: string;
+  /** Batch jobs: `hash` is the Merkle root; these are the file digests and their paths to it. */
+  batch?: StampBatch;
+}
+
+export interface StampBatch {
+  leaves: string[];
+  paths: PathStep[][];
 }
 
 export interface StampJobLimits {
@@ -53,11 +61,12 @@ export class StampJobs {
     return null;
   }
 
-  create(hash: string): CreateResult {
+  /** `hash` is what zots stamps: the file digest, or for a batch the Merkle root. */
+  create(hash: string, batch?: StampBatch): CreateResult {
     const blocked = this.precheck(hash);
     if (blocked) return blocked;
     this.evictFinished();
-    const job: StampJob = { id: randomUUID(), hash, status: "pending", createdAt: Date.now() };
+    const job: StampJob = { id: randomUUID(), hash, status: "pending", createdAt: Date.now(), ...(batch ? { batch } : {}) };
     this.jobs.set(job.id, job);
     void this.queue.run(() => this.execute(job));
     return { kind: "created", job: toResponse(job) };
@@ -112,6 +121,18 @@ export class StampJobs {
 function toResponse(job: StampJob): StampJobResponse {
   const response: StampJobResponse = { jobId: job.id, status: job.status };
   if (job.status === "succeeded" && job.proof) response.proof = job.proof;
+  if (job.batch) {
+    response.batchSize = job.batch.leaves.length;
+    const proof = job.status === "succeeded" ? job.proof : undefined;
+    if (proof) {
+      response.receipts = job.batch.leaves.map((leaf_hash, i) => ({
+        proofstamp_batch: 1,
+        leaf_hash,
+        path: job.batch!.paths[i]!,
+        zots: proof,
+      }));
+    }
+  }
   if ((job.status === "failed" || job.status === "incomplete") && job.error) {
     response.error = job.error;
     if (job.errorCode) response.errorCode = job.errorCode;

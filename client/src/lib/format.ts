@@ -27,7 +27,10 @@ export function downloadJson(value: unknown, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Name for a downloaded receipt. Simulated receipts say so in the file name. */
-export function receiptFileName(documentName: string, simulated: boolean): string {
-  return `${documentName}${simulated ? ".SIMULATED" : ""}.zots`;
+/**
+ * Name for a downloaded receipt. Simulated receipts say so in the file name.
+ * A batch receipt is ProofStamp's own format (zots cannot read it), so it is not called .zots.
+ */
+export function receiptFileName(documentName: string, simulated: boolean, batch = false): string {
+  return `${documentName}${simulated ? ".SIMULATED" : ""}${batch ? ".proofstamp.json" : ".zots"}`;
 }

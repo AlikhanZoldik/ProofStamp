@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WalletState } from "../../shared/src/api.js";
+import { buildMerkleTree } from "../../shared/src/merkle.js";
+import type { BatchReceipt } from "../../shared/src/receipt.js";
 import { createApp } from "./app.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { SerialQueue } from "./jobs/serialQueue.js";
@@ -417,5 +420,108 @@ describe("simulation mode, end to end through the fake zots", () => {
       status: "not_found",
       simulated: true,
     });
+  });
+});
+
+describe("batch stamping (Merkle tree, one transaction)", () => {
+  const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+  const FILES = ["diploma-anna.pdf", "diploma-bek.pdf", "diploma-chen.pdf"].map(digest);
+
+  function startSimulated() {
+    const base = loadConfig({ PROOFSTAMP_SIMULATE: "true" });
+    const config = { ...base, zotsBin: SIMULATED_BIN };
+    const run = createSimulatedZots({ network: "testnet", stampDelayMs: 5, verifyDelayMs: 1 });
+    const stamped: string[] = [];
+    const stamper = createStamper(config, run);
+    return start({
+      config: base,
+      binFound: false,
+      stamper: (hash) => (stamped.push(hash), stamper(hash)),
+      verifier: createVerifier(config, run),
+    }).then((s) => ({ ...s, stamped }));
+  }
+
+  async function stampBatch(base: string, post: (p: string, b: unknown) => Promise<Response>, hashes: string[]) {
+    const res = await post("/api/stamp/batch", { hashes });
+    expect(res.status).toBe(202);
+    const created = (await res.json()) as { jobId: string; batchSize: number };
+    expect(created.batchSize).toBe(hashes.length);
+    let job: { status: string; receipts?: BatchReceipt[]; proof?: { hash: string } } = { status: "pending" };
+    for (let i = 0; i < 50 && job.status !== "succeeded"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      job = await (await fetch(`${base}/api/stamp/${created.jobId}`)).json();
+    }
+    expect(job.status).toBe("succeeded");
+    return job as { status: string; receipts: BatchReceipt[]; proof: { hash: string } };
+  }
+
+  it("stamps only the Merkle root and returns one receipt per file, in order", async () => {
+    const { base, post, stamped } = await startSimulated();
+    const job = await stampBatch(base, post, FILES);
+    const tree = await buildMerkleTree(FILES);
+    expect(stamped).toEqual([tree.root]);
+    expect(job.proof.hash).toBe(tree.root);
+    expect(job.receipts.map((r) => r.leaf_hash)).toEqual(FILES);
+    for (const r of job.receipts) expect(r.zots.hash).toBe(tree.root);
+  });
+
+  it("checks every file separately against its own receipt", async () => {
+    const { base, post } = await startSimulated();
+    const job = await stampBatch(base, post, FILES);
+    for (let i = 0; i < FILES.length; i++) {
+      const body = await (await post("/api/verify", { proof: job.receipts[i], fileHash: FILES[i] })).json();
+      expect(body).toMatchObject({ status: "valid", batch: true, simulated: true });
+    }
+  });
+
+  it("says modified for an edited file in the batch, and for another batch file with this receipt", async () => {
+    const { base, post } = await startSimulated();
+    const job = await stampBatch(base, post, FILES);
+    const edited = await (await post("/api/verify", { proof: job.receipts[1], fileHash: digest("diploma-bek.pdf, grade changed") })).json();
+    expect(edited).toMatchObject({ status: "modified", batch: true });
+    const swapped = await (await post("/api/verify", { proof: job.receipts[1], fileHash: FILES[2] })).json();
+    expect(swapped.status).toBe("modified");
+  });
+
+  it("rejects a receipt whose leaf was swapped for the edited file's hash (path no longer leads to the root)", async () => {
+    const { base, post } = await startSimulated();
+    const job = await stampBatch(base, post, FILES);
+    const forged = { ...job.receipts[1], leaf_hash: digest("diploma-bek.pdf, grade changed") };
+    const res = await post("/api/verify", { proof: forged, fileHash: forged.leaf_hash });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ status: "invalid_proof", batch: true });
+  });
+
+  it("does not let the root proof stand in for a file", async () => {
+    const { base, post } = await startSimulated();
+    const job = await stampBatch(base, post, FILES);
+    const body = await (await post("/api/verify", { proof: job.proof, fileHash: FILES[0] })).json();
+    expect(body.status).toBe("modified");
+  });
+
+  it.each([
+    ["one file", { hashes: [FILES[0]] }],
+    ["a duplicate", { hashes: [FILES[0], FILES[0]] }],
+    ["an uppercase hash", { hashes: [FILES[0]!.toUpperCase(), FILES[1]] }],
+    ["65 files", { hashes: Array.from({ length: 65 }, (_, i) => digest(String(i))) }],
+  ])("refuses a batch with %s, without stamping", async (_name, body) => {
+    const { post, stamped } = await startSimulated();
+    const res = await post("/api/stamp/batch", body);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_hash");
+    expect(stamped).toEqual([]);
+  });
+
+  it.each([{ hashes: "x" }, { hashes: FILES, names: ["a"] }, { hash: FILES[0] }])("refuses a malformed body %j", async (body) => {
+    const { post } = await startSimulated();
+    expect((await post("/api/stamp/batch", body)).status).toBe(400);
+  });
+
+  it("refuses a batch while the wallet is not ready", async () => {
+    const stamper = vi.fn<Stamper>();
+    const { post } = await start({ stamper, wallet: () => "low_balance" });
+    const res = await post("/api/stamp/batch", { hashes: FILES });
+    expect(res.status).toBe(503);
+    expect(stamper).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 /** API shapes shared by the server and the browser client. */
 import type { ZcashNetwork } from "./network.js";
 import type { Attestation, ZotsProof } from "./proof.js";
+import type { BatchReceipt } from "./receipt.js";
 
 /**
  * - `pending`: queued behind another zots run.
@@ -25,6 +26,15 @@ export interface StampJobResponse {
   txid?: string;
   /** Present and true when the server runs in simulation mode: nothing real happened. */
   simulated?: true;
+  /** Batch jobs: how many files share this stamp. */
+  batchSize?: number;
+  /** Batch jobs, once succeeded: one receipt per file, in the order the hashes were sent. */
+  receipts?: BatchReceipt[];
+}
+
+/** POST /api/stamp/batch: 2 to 64 file digests, computed in the browser. File names are never sent. */
+export interface BatchStampRequest {
+  hashes: string[];
 }
 
 export type StampErrorCode =
@@ -53,6 +63,8 @@ export interface VerifyResponse {
   /** Present only for `valid`. All values are recorded in the proof, not verified by zots. */
   recorded?: Pick<Attestation, "network" | "txid" | "block_height" | "block_time">;
   errors?: string[];
+  /** Present and true when the receipt is one file of a batch stamp (checked through its Merkle path). */
+  batch?: true;
   /** Present and true when the server runs in simulation mode: nothing was checked on-chain. */
   simulated?: true;
 }

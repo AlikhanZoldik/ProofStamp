@@ -34,4 +34,9 @@ describe("receiptFileName", () => {
     expect(receiptFileName("diploma.pdf", false)).toBe("diploma.pdf.zots");
     expect(receiptFileName("diploma.pdf", true)).toBe("diploma.pdf.SIMULATED.zots");
   });
+
+  it("names batch receipts as ProofStamp files, not .zots", () => {
+    expect(receiptFileName("diploma.pdf", false, true)).toBe("diploma.pdf.proofstamp.json");
+    expect(receiptFileName("diploma.pdf", true, true)).toBe("diploma.pdf.SIMULATED.proofstamp.json");
+  });
 });
