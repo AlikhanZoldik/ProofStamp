@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { HealthResponse, StampJobResponse } from "../../../shared/src/api.js";
+import type { HealthResponse, StampErrorCode, StampJobResponse } from "../../../shared/src/api.js";
 import { MAX_BATCH_FILES } from "../../../shared/src/merkle.js";
 import type { ZotsProof } from "../../../shared/src/proof.js";
 import type { BatchReceipt } from "../../../shared/src/receipt.js";
@@ -29,7 +29,13 @@ type Run =
   | { phase: "waiting"; jobId: string; startedAt: number; status: StampJobResponse["status"]; resumed: boolean }
   | { phase: "done"; proof: ZotsProof; receipts: IssuedReceipt[] }
   | { phase: "incomplete"; txid: string; message: string }
-  | { phase: "failed"; message: string };
+  | { phase: "failed"; message: string; code?: StampErrorCode };
+
+/** Failures where nothing was sent because the issuer wallet cannot pay; they get their own explanation. */
+const WALLET_FUNDS_TITLES: Partial<Record<StampErrorCode, string>> = {
+  funds_not_shielded: "The issuer wallet's funds are not shielded",
+  insufficient_funds: "The issuer wallet does not have enough ZEC",
+};
 
 type StepState = "done" | "current" | "upcoming";
 
@@ -78,7 +84,9 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
         if (job.status === "incomplete" && job.txid) {
           return setRun({ phase: "incomplete", txid: job.txid, message: job.error ?? "zots stopped after sending the transaction." });
         }
-        if (job.status === "failed" || job.status === "incomplete") return setRun({ phase: "failed", message: job.error ?? "Stamping failed." });
+        if (job.status === "failed" || job.status === "incomplete") {
+          return setRun({ phase: "failed", message: job.error ?? "Stamping failed.", ...(job.errorCode ? { code: job.errorCode } : {}) });
+        }
         setRun((r) => (r.phase === "waiting" ? { ...r, status: job.status } : r));
       } catch (error) {
         if (cancelled) return;
@@ -222,10 +230,21 @@ export function StampPanel({ health }: { health: HealthResponse | null }) {
               </dl>
             </div>
           )}
-          {run.phase === "failed" && (
-            <p className="note note-error" role="alert">
-              {run.message}
-            </p>
+          {run.phase === "failed" && run.code && WALLET_FUNDS_TITLES[run.code] ? (
+            <div className="callout callout-warn" role="alert">
+              <p className="callout-title">{WALLET_FUNDS_TITLES[run.code]}</p>
+              <p>{run.message}</p>
+              <p>
+                This is a problem with the server's wallet, not with your file. Nothing was written on-chain, so you can stamp the same file again
+                once the operator has fixed it.
+              </p>
+            </div>
+          ) : (
+            run.phase === "failed" && (
+              <p className="note note-error" role="alert">
+                {run.message}
+              </p>
+            )
           )}
         </div>
       </Step>

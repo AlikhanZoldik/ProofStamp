@@ -5,6 +5,8 @@
 
 # Generated proofs and local runtime data
 *.zots
+# ...except the published sample receipt (a real testnet stamp)
+!samples/*.zots
 tmp/
 data/
 

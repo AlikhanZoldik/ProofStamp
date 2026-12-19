@@ -2,6 +2,7 @@
   "name": "proofstamp",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Timestamp a document hash on Zcash testnet with zOpenTimestamps and check .zots proofs. Files are hashed in the browser and never uploaded.",
   "type": "module",
   "engines": {
