@@ -1,0 +1,2 @@
+# Sample files are checked byte for byte against their receipts: never convert line endings.
+samples/** -text

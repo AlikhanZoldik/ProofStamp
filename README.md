@@ -6,9 +6,11 @@ Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fin
 
 Built for **Zcash Build Weekend**, track **Records & Verification**. ProofStamp is a web app around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`) by AbdelStark. It calls the CLI rather than reimplementing any Zcash transaction code.
 
-![Demo mode: a diploma from a batch stamp, opened from a check link, reads "Valid (simulated)"; below it, a QR code to share the check](docs/screenshot-simulated-valid.png)
+![The check page on Zcash testnet with zots 0.2.0: the sample file and its receipt read "Valid", with block height 4762440, the transaction ID and a QR code to share the check](docs/screenshot-real-valid.png)
 
-*Screenshot taken in demo mode (note the Demo mode badge and "Valid (simulated)"): no real transaction was sent or checked. See [Demo mode](#2-demo-mode-no-wallet-needed). Real testnet runs are listed under [Status](#status).*
+*A real check, not demo mode: `samples/proofstamp-test.txt` with its receipt, checked on-chain by zots 0.2.0 on the issuer's server (Zcash testnet, 2026-12-19). Block height and time are shown as recorded in the receipt.*
+
+**Try it in five minutes**, no wallet needed: [Quick start for judges](#quick-start-for-judges).
 
 ---
 
@@ -20,16 +22,49 @@ What has actually been run, on Zcash **testnet**, on 2026-12-19:
 |---|---|
 | Stamp through the web UI | txid [`0b6ff3f6…724bd`](https://blockexplorer.one/zcash/testnet/tx/0b6ff3f6d2b4f9fee9f154fb6f36c959801dae85fffe6bc7adf2072b066724bd), block 4762698 as recorded in the receipt. The browser hashed the file, the server ran zots, and the receipt was downloaded from the UI |
 | Check through the web UI | With that receipt, both as the downloaded `.zots` file and through its check link: the same file gives **Valid** (checked on-chain by zots), an edited copy gives **Modified** |
-| Stamp and check with the zots CLI | txid [`26b5dc2e…c23516`](https://blockexplorer.one/zcash/testnet/tx/26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516), block 4762440 as recorded; `zots verify` reports it valid, and so does the UI |
+| Stamp and check with the zots CLI | txid [`26b5dc2e…c23516`](https://blockexplorer.one/zcash/testnet/tx/26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516), block 4762440 as recorded; `zots verify` reports it valid. In the UI, with the files in [`samples/`](samples): the stamped file gives **Valid**, the edited copy **Modified** (screenshot above) |
+| Independent of zots | The public explorer linked above shows both transactions confirmed, in the same blocks as their receipts record (checked 2026-12-19). It shows only that a shielded transaction exists: the memo stays encrypted. That explorer keeps the last 14 days of testnet transactions |
 | Output parser | Confirmed against real `zots verify` output for four cases (valid, unknown txid, another wallet, wrong hash), kept as a test fixture |
 | zots version | 0.2.0, our NU8 port of zOpenTimestamps: [AlikhanZoldik/zopentimestamps, branch `nu8-upgrade`](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade). zots 0.1.1 does not work on today's network; see [Known limitations](#known-limitations-zots-and-nu8) |
 | Not run | Mainnet, and a real batch stamp (batch stamping is tested against a fake zots and in demo mode only) |
 
 These are two stamps from one wallet, checked by the same server that issued them. That is the model ProofStamp offers; see [the trade-off](#how-proofstamp-differs).
 
+## Quick start for judges
+
+You need **Node.js 22 or later** and Git. Demo mode needs no wallet, no zots binary and no seed: a fake zots inside the server answers instead, and every result says so.
+
+```bash
+git clone https://github.com/AlikhanZoldik/ProofStamp.git
+cd ProofStamp
+npm install
+npm run build
+PROOFSTAMP_SIMULATE=true npm start        # Windows PowerShell: $env:PROOFSTAMP_SIMULATE="true"; npm start
+```
+
+Open http://127.0.0.1:8787 (the header shows a **Demo mode** badge), then:
+
+1. **Stamp a document** → choose `samples/proofstamp-test.txt` → **Stamp (simulated)** → after a few seconds, **Download proofstamp-test.txt.SIMULATED.zots**.
+2. **Check a receipt** → the same file and the receipt you downloaded → **Check the receipt** → **Valid (simulated)**.
+3. Same receipt, but choose `samples/proofstamp-test-edited.txt` (one character differs) → **Modified**. This comparison happens in the browser.
+4. Optional: after a *Valid* result, **Open check page** (or scan its QR code) and choose the file again; the receipt is filled in from the link.
+
+What the files in [`samples/`](samples) are:
+
+| File | What it is |
+|---|---|
+| `proofstamp-test.txt` | The file of the real CLI stamp in [Status](#status) |
+| `proofstamp-test.txt.zots` | Its real receipt (txid `26b5dc2e…c23516`, testnet) |
+| `proofstamp-test-edited.txt` | The same file with its date changed: always *Modified* against that receipt |
+
+The real receipt reads *Valid* only on the issuer's server, the one whose wallet stamped it (screenshot at the top). On your own server it cannot: in demo mode it reads *Not found (simulated)*, because the fake chain knows only its own stamps; with your own zots wallet it reads *Cannot check*, because only the stamping wallet can decrypt the memo; with on-chain checking off it reads *Not checked on-chain*. The edited copy reads *Modified* everywhere.
+
+To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on-testnet).
+
 ## Contents
 
 - [Status](#status)
+- [Quick start for judges](#quick-start-for-judges)
 - [Why](#why)
 - [How ProofStamp differs](#how-proofstamp-differs)
 - [Use case: certificates and diplomas](#use-case-certificates-and-diplomas)
@@ -195,23 +230,39 @@ PROOFSTAMP_SIMULATE=true npm start      # http://127.0.0.1:8787
 
 On Windows PowerShell: `$env:PROOFSTAMP_SIMULATE="true"; npm start`.
 
+The [Quick start for judges](#quick-start-for-judges) walks through it with the sample files.
+
+![Demo mode: a diploma from a batch stamp, opened from a check link, reads "Valid (simulated)"; below it, a QR code to share the check](docs/screenshot-simulated-valid.png)
+
+*Demo mode (note the Demo mode badge and "Valid (simulated)"): no real transaction was sent or checked.*
+
 In demo mode a **fake zots inside the server** answers instead of the real binary. Nothing is spawned, no wallet is used and no transaction is sent. The real stamper, receipt validation and output parser still run, on output shaped like zots's. The header shows a **Demo mode** badge next to the network, a valid result reads **Valid (simulated)**, receipts download as `*.SIMULATED.zots`, simulated transaction IDs start with `5151515151515151`, and every stamp and verify response carries `"simulated": true`. A real ProofStamp server answers a simulated receipt with *Not found* without calling zots. Simulated receipts prove nothing.
 
 ### 3. Real stamping on testnet
 
-1. Build zots 0.2.0 from the [`nu8-upgrade` branch](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade) (Rust 1.91 or later):
-   ```bash
-   git clone -b nu8-upgrade https://github.com/AlikhanZoldik/zopentimestamps.git
-   cd zopentimestamps
-   cargo build --release -p zots-cli   # needs CMake; on Linux or macOS: CMAKE=cmake cargo build --release -p zots-cli
-   ```
-   Its `.cargo/config.toml` points at the CMake of the Visual Studio 2022 Build Tools on Windows, which is why other systems set `CMAKE`. The upstream [zOpenTimestamps README](https://github.com/AbdelStark/zopentimestamps) covers the CLI itself. Read [Known limitations](#known-limitations-zots-and-nu8) first.
-2. Copy the template and fill it in. **Never commit `.env`.**
+1. **Build zots 0.2.0** from the [`nu8-upgrade` branch](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade) of our fork of AbdelStark's zOpenTimestamps. zots 0.1.1 does not work on today's network ([why](#known-limitations-zots-and-nu8)).
+   - Prerequisites: [rustup](https://rustup.rs). The branch's `rust-toolchain.toml` pins Rust 1.100.1, which rustup installs on the first build; the crates need 1.91 or later. The `aws-lc-sys` dependency also needs a C compiler and CMake. NASM is not needed: `.cargo/config.toml` selects its prebuilt assembly.
+   - **Windows** (how it was built and tested): install the Visual Studio 2022 Build Tools with the *Desktop development with C++* workload, which includes MSVC and CMake (`winget install Microsoft.VisualStudio.2022.BuildTools`, then add that workload). `.cargo/config.toml` already points at the Build Tools' CMake in its default folder (if yours is elsewhere, set `CMAKE` to its `cmake.exe`), so:
+     ```powershell
+     git clone -b nu8-upgrade https://github.com/AlikhanZoldik/zopentimestamps.git
+     cd zopentimestamps
+     cargo build --release -p zots-cli
+     .\target\release\zots.exe --version      # zots 0.2.0
+     ```
+   - **Linux or macOS** (not tested): install a C compiler and CMake, and override the Windows CMake path from `.cargo/config.toml`:
+     ```bash
+     git clone -b nu8-upgrade https://github.com/AlikhanZoldik/zopentimestamps.git
+     cd zopentimestamps
+     CMAKE=cmake cargo build --release -p zots-cli
+     ./target/release/zots --version          # zots 0.2.0
+     ```
+   The first build downloads and compiles several hundred crates and takes a while. The upstream [zOpenTimestamps README](https://github.com/AbdelStark/zopentimestamps) documents the CLI itself.
+2. **Configure.** Copy the template and fill it in. **Never commit `.env`.**
    ```bash
    cp .env.example .env
    ```
-   Set `ZOTS_BIN` (absolute path to zots) and `ZOTS_SEED` (a testnet wallet seed), plus `ZOTS_LIGHTWALLETD` and `ZOTS_BIRTHDAY_HEIGHT` if needed.
-3. Fund the wallet from a testnet faucet using the address from `zots wallet address`. Wait until `zots wallet balance` shows shielded funds.
+   Set `ZOTS_BIN` to the absolute path of the zots you built and `ZOTS_SEED` to a **testnet** wallet's seed phrase. For a new wallet, also uncomment `ZOTS_BIRTHDAY_HEIGHT` and set it a little below the current testnet height, or the first sync starts from zots's much older default. Leave optional lines commented out rather than empty: zots reads an empty value as set, and fails on it. Set `PROOFSTAMP_ENABLE_LIVE_VERIFY=true` to check receipts on-chain.
+3. **Fund the wallet.** Get its address by running `zots wallet address` in the ProofStamp folder (zots reads `.env` from the current folder) and request testnet ZEC from a faucet. On 2026-12-19 `faucet.testnet.valargroup.dev` paid this way; a faucet that runs on a chain fork of testnet sends funds the wallet never sees. Wait until `zots wallet balance` shows the funds. They must be **shielded**: zots cannot stamp from transparent funds and, in this version, cannot shield them, so if the stamp fails with *"The issuer wallet's funds are not shielded"*, shield them with another wallet or send shielded ZEC.
 4. Start it:
    ```bash
    npm run dev:server   # API on http://127.0.0.1:8787 (reads .env)
@@ -271,9 +322,9 @@ Out of scope for this prototype: authentication of issuers, a compromised server
   - If a newer zots changes its wording, the affected results become `error`, never `valid`, until the parser is updated.
 - **On-chain checking is gated.** The output parser was written from the zots source, then confirmed against real `zots verify` output of zots 0.2.0 on testnet (`server/src/services/__fixtures__/realVerifyOutput.testnet.json`, test `verifyOutput.real.test.ts`): *Valid* for the issuer's own receipt, *Not found* for an unknown txid, *Cannot check* for another wallet, and `error` for a hash that is not in the memo. The gate is still off by default; zots 0.1.1 output on an NU8 network is not covered.
 - **Not-found has two shapes.** For an unknown txid, lightwalletd answers with gRPC `NotFound`. zots then prints `Error: Failed to fetch transaction: … NotFound` and exits with code 1, rather than printing its own *VERIFICATION FAILED* line. ProofStamp recognizes exactly that shape as *Not found*.
-- **The wallet check sees only the total balance.** `zots wallet balance` prints the sum over all pools, including transparent and unconfirmed funds; zots has no command that prints the spendable shielded part. The server enables stamping when the synced total reaches the 20000 zatoshis zots requires. A wallet whose funds are still transparent passes the check, and the stamp then fails with zots's "funds are in the transparent pool" error. A total below 20000 does reliably mean there is not enough to stamp. `/api/health` reports only a state code (`ready`, `low_balance`, …), never the amount. The balance parser was written from the zots source and tested on synthetic output only.
+- **The wallet check sees only the total balance.** `zots wallet balance` prints the sum over all pools, including transparent and unconfirmed funds; zots has no command that prints the spendable shielded part. The server enables stamping when the synced total reaches the 20000 zatoshis zots requires. A wallet whose funds are still transparent passes the check, and the stamp then fails before anything is sent. The server recognizes zots's "funds are in the transparent pool" error and the UI explains it (*"The issuer wallet's funds are not shielded"*, with what the operator can do). That error line is matched from the zots source and tested on synthetic output: the test wallet never held transparent funds. A total below 20000 does reliably mean there is not enough to stamp. `/api/health` reports only a state code (`ready`, `low_balance`, …), never the amount. The balance parser was written from the zots source and is unit-tested on synthetic output; with the real zots 0.2.0 and the funded testnet wallet it reported `ready`.
 - **Two real testnet stamps so far**, both on 2026-12-19 with zots 0.2.0 and the same wallet (see [Status](#status)):
-  - with the zots CLI: txid `26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516`, confirmed by `zots verify`. Its receipt is in `server/src/services/__fixtures__/realProof.testnet.json`;
+  - with the zots CLI: txid `26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516`, confirmed by `zots verify`. The file and its receipt are in [`samples/`](samples), and the receipt also in `server/src/services/__fixtures__/realProof.testnet.json`;
   - through the web UI: txid `0b6ff3f6d2b4f9fee9f154fb6f36c959801dae85fffe6bc7adf2072b066724bd`. Its receipt checked in the UI as **Valid** for the stamped file and **Modified** for an edited copy, from the `.zots` file and from the check link.
 
   Batch stamping has not been run against the real wallet.
@@ -308,7 +359,7 @@ All settings come from environment variables; `.env.example` lists them with saf
 | `GET /api/stamp/:id` | none | `{ jobId, status, proof?, error?, errorCode?, txid?, batchSize?, receipts? }`; `receipts` holds one batch receipt per file, in request order |
 | `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>" }`; `proof` is a `.zots` proof or a batch receipt | `{ status, message, recorded?, errors?, batch? }` |
 
-- **Stamp job statuses:** `pending`, `running`, `succeeded` (with `proof`), `failed`, and `incomplete`. An incomplete job has a `txid`: a transaction was probably sent, but there is no receipt. `errorCode` is one of `timeout`, `zots_failed`, `bad_proof` or `server_error`.
+- **Stamp job statuses:** `pending`, `running`, `succeeded` (with `proof`), `failed`, and `incomplete`. An incomplete job has a `txid`: a transaction was probably sent, but there is no receipt. `errorCode` is one of `timeout`, `zots_failed`, `bad_proof`, `funds_not_shielded` (the wallet's funds are transparent; nothing was sent), `insufficient_funds` (nothing was sent) or `server_error`.
 - **Verify statuses:**
   - `valid`, with `recorded` (network, txid, height and time as recorded in the proof);
   - `modified`;
@@ -354,6 +405,8 @@ client/src/
   components/      three-step stamp flow (single or batch), check page and verdict,
                    check link with QR code, certificates guide
   lib/             Web Crypto hashing, API client, formatting, verdict table, check links
+samples/           the file and real receipt of the CLI testnet stamp, and an edited copy
+docs/              screenshots
 ```
 
 Stack: Node.js, TypeScript, Express 5, React 19, Vite and Vitest. No database and no external services beyond the lightwalletd server zots uses.
@@ -364,7 +417,7 @@ npm test         # Vitest: validation, output classification, stamp and timeout 
 npm run build    # type-checks server and client, builds the UI
 ```
 
-The tests never run the real zots. Most `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such. The exception is `realVerifyOutput.testnet.json`: real, sanitized `zots verify` output of zots 0.2.0 from testnet, with the real receipt in `realProof.testnet.json`. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
+The tests never run the real zots. Most `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such (including the wallet-funds errors). The exception is `realVerifyOutput.testnet.json`: real, sanitized `zots verify` output of zots 0.2.0 from testnet, with the real receipt in `realProof.testnet.json`. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
 
 ## What was written with AI
 
