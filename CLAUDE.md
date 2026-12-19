@@ -140,3 +140,5 @@ npm start              # built server; also serves dist/client
 Live verification gate: `PROOFSTAMP_ENABLE_LIVE_VERIFY` defaults to off, and `/api/verify` then returns `verification_not_ready` without running zots. Set it to exactly `true` only after verify contract step 7 is done: real output captured, sanitized, committed as a fixture under `server/src/services/__fixtures__/` with "real" in its name, and covered by a passing parser test. The existing fixtures there are synthetic.
 
 Do not claim tests passed unless they were run and their result was observed.
+
+Demo mode: `npm run build`, then start with `PROOFSTAMP_SIMULATE=true` (`$env:PROOFSTAMP_SIMULATE="true"; npm start` in PowerShell). The fake zots needs no `ZOTS_BIN` or seed and never spawns the binary. Vitest 5.1.2 on this machine occasionally fails every suite at startup ("failed to find the current suite") before any test runs; rerun before concluding anything, and report both runs.
