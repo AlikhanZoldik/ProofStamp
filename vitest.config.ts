@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["shared/src/**/*.test.ts", "server/src/**/*.test.ts"],
+    include: ["shared/src/**/*.test.ts", "server/src/**/*.test.ts", "client/src/lib/**/*.test.ts"],
     environment: "node",
     // Vitest 5.1.2 on this Windows machine sometimes fails every suite at startup
     // ("failed to find the current suite" / "reading 'config'") before any test

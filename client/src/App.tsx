@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { HealthResponse } from "../../shared/src/api.js";
+import { CertificatesGuide } from "./components/CertificatesGuide";
 import { StampPanel } from "./components/StampPanel";
 import { VerifyPanel } from "./components/VerifyPanel";
 import { api } from "./lib/api";
@@ -7,6 +8,7 @@ import { api } from "./lib/api";
 const TABS = [
   { id: "stamp", label: "Stamp a document" },
   { id: "verify", label: "Check a receipt" },
+  { id: "certificates", label: "Certificates" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -14,11 +16,16 @@ export function App() {
   const [tab, setTab] = useState<TabId>("stamp");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ stamp: null, verify: null });
+  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ stamp: null, verify: null, certificates: null });
 
   useEffect(() => {
     api.health().then(setHealth, () => setHealthError(true));
   }, []);
+
+  function go(id: TabId) {
+    setTab(id);
+    tabRefs.current[id]?.focus();
+  }
 
   function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
@@ -26,30 +33,49 @@ export function App() {
     const index = TABS.findIndex((t) => t.id === tab);
     const next =
       e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (index + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length;
-    const id = TABS[next]!.id;
-    setTab(id);
-    tabRefs.current[id]?.focus();
+    go(TABS[next]!.id);
   }
 
+  const network = health?.network ?? "testnet";
+  const simulated = health?.simulated === true;
+
   return (
-    <div className="page">
-      <header className="masthead">
+    <div className={`page${simulated ? " page-simulated" : ""}`}>
+      {simulated && (
+        <div className="sim-band" role="status">
+          <strong className="sim-word">SIMULATED</strong>
+          <span className="sim-text">Demo mode. No Zcash transaction is sent or checked, and receipts from this server prove nothing.</span>
+        </div>
+      )}
+
+      <header className="topbar">
         <p className="wordmark">
           <span className="wordmark-seal" aria-hidden="true" />
           ProofStamp
         </p>
-        <h1 className="headline">Prove a document existed, without showing it to anyone.</h1>
-        <p className="lede">
-          ProofStamp records a document's SHA&#8209;256 fingerprint in a shielded Zcash transaction and gives you a receipt. Later, anyone with
-          the document and the receipt can check that it hasn't changed. The file itself stays on your device.
+        <p className={`network network-${simulated ? "simulated" : network}`}>
+          <span className="network-dot" aria-hidden="true" />
+          {health ? (simulated ? `Simulated ${network}` : `Zcash ${network}`) : "Connecting…"}
+          {health?.zotsVersion && !simulated && <span className="network-version">zots {health.zotsVersion}</span>}
         </p>
-        <p className="network-flag">Zcash testnet only. Testnet coins have no value, and this is a hackathon prototype.</p>
+      </header>
+
+      <section className="hero">
+        <h1 className="headline">Timestamp a document on Zcash without revealing it.</h1>
+        <p className="lede">
+          Your browser computes the file's SHA&#8209;256 fingerprint. ProofStamp writes that fingerprint into an encrypted memo of a shielded
+          Zcash transaction and gives you a receipt. Anyone holding the file and the receipt can later check that the file has not changed
+          since. The file never leaves your device.
+        </p>
+        {network === "mainnet" && !simulated && (
+          <p className="note note-warn">This server stamps on Zcash mainnet. Every stamp spends real ZEC from the server's wallet.</p>
+        )}
         {healthError && (
           <p className="note note-error" role="alert">
-            The ProofStamp server is not responding. Start it with <code>npm run dev:server</code> and reload.
+            The ProofStamp server is not responding. Start it with <code>npm run dev:server</code> and reload this page.
           </p>
         )}
-      </header>
+      </section>
 
       <main>
         <div className="tabs" role="tablist" aria-label="ProofStamp tasks">
@@ -80,37 +106,43 @@ export function App() {
         <section className="panel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden={tab !== "verify"}>
           <VerifyPanel health={health} />
         </section>
+        <section className="panel" role="tabpanel" id="panel-certificates" aria-labelledby="tab-certificates" hidden={tab !== "certificates"}>
+          <CertificatesGuide onGo={go} />
+        </section>
 
         <section className="notes" aria-labelledby="notes-heading">
           <h2 className="notes-heading" id="notes-heading">
             What a receipt proves, and what it doesn't
           </h2>
           <dl className="notes-list">
-            <dt>Your file stays with you</dt>
-            <dd>
-              The browser computes the fingerprint with Web Crypto. Only the 64-character fingerprint and, when checking, the receipt are
-              sent to the server.
-            </dd>
-            <dt>Checking goes through the issuer</dt>
-            <dd>
-              The fingerprint sits in an encrypted memo that only the stamping wallet can read. So a receipt is checked by the ProofStamp
-              server that issued it. This is not trustless verification: an unrelated wallet cannot confirm it on its own.
-            </dd>
-            <dt>Height and time are as recorded</dt>
-            <dd>
-              The block height and time in a receipt are written by zots when it sees a new block. zots does not check them later, so
-              ProofStamp shows them as recorded in the proof.
-            </dd>
-            <dt>Built on zOpenTimestamps</dt>
-            <dd>
-              Stamping and checking use the open-source <code>zots</code> command-line tool on Zcash testnet. It is experimental and unaudited.
-            </dd>
+            <div>
+              <dt>Your file stays with you</dt>
+              <dd>The fingerprint is computed with Web Crypto in this page. Only the 64-character fingerprint and, when checking, the receipt reach the server.</dd>
+            </div>
+            <div>
+              <dt>Existence, not truth</dt>
+              <dd>A Valid receipt shows this exact file existed when it was stamped. It says nothing about whether its content is true.</dd>
+            </div>
+            <div>
+              <dt>Checked by the issuer</dt>
+              <dd>
+                Only the stamping wallet can read the encrypted memo, so a receipt is checked on the ProofStamp server that issued it. This is
+                not trustless verification.
+              </dd>
+            </div>
+            <div>
+              <dt>Height and time as recorded</dt>
+              <dd>zots writes the block height and its own clock time into the receipt and does not check them later. ProofStamp shows them as recorded.</dd>
+            </div>
           </dl>
         </section>
       </main>
 
       <footer className="footer">
-        <p>ProofStamp, a Zcash Build Weekend prototype. Records &amp; Verification track.</p>
+        <p>
+          ProofStamp, built for Zcash Build Weekend (Records &amp; Verification) on the open-source zOpenTimestamps <code>zots</code> tool,
+          which is experimental and unaudited.
+        </p>
       </footer>
     </div>
   );
