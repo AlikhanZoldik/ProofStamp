@@ -4,6 +4,10 @@
 
 **▶ Demo site (simulation only):** [proofstamp-demo.onrender.com](https://proofstamp-demo.onrender.com/). It does **not** write to or read from Zcash: a fake zots inside the server answers, no transaction is sent, nothing is checked on-chain, and every result says *simulated*. The free instance sleeps when idle, so the first load can take about a minute.
 
+## Why
+
+On 4 August 2026 Kazakhstan's Ministry of Science and Higher Education reported 46 fake diplomas and 20 websites that made them ([zakon.kz](https://www.zakon.kz/obshestvo/6526954-46-poddelnykh-diplomov-i-20-saytov-v-minnauki-rk-sdelali-vazhnoe-zayavlenie.html)). If a university stamps each diploma it issues, an employer can check a diploma file and its receipt with the university's ProofStamp server or viewing key: *Valid* means that wallet stamped this exact file, *Modified* means it was changed. ProofStamp adds to the state's own diploma checks; it does not replace them.
+
 ProofStamp timestamps a document on Zcash **testnet** without uploading it. Your browser computes the file's SHA-256 fingerprint; ProofStamp has the zots CLI put that fingerprint into the encrypted memo of a shielded Zcash transaction and gives you a small receipt. Later, the same file and receipt check as **Valid**, and any edited copy as **Modified**. A receipt is checked on the issuer's ProofStamp server, or by anyone holding the issuer's viewing key (with any ProofStamp server or the zots CLI).
 
 Built for **Zcash Build Weekend**, track **Records & Verification**, around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`) by AbdelStark. It calls the CLI rather than reimplementing any Zcash transaction code.
@@ -21,7 +25,19 @@ Built for **Zcash Build Weekend**, track **Records & Verification**, around the 
 | Network | testnet, after NU8, stamped with zots 0.2.0 on 2026-12-19 |
 | File and receipt | [`samples/proofstamp-test.txt`](samples/proofstamp-test.txt) and [`samples/proofstamp-test.txt.zots`](samples/proofstamp-test.txt.zots) |
 
-With zots built from [our fork](#3-real-stamping-on-testnet) (no seed, no wallet, no `.env`):
+**Ready-made zots for Windows x86_64** (built from our fork, branch `nu8-upgrade`, commit `e7518a0`; needs the Microsoft Visual C++ Redistributable, `VCRUNTIME140.dll`). On Linux or macOS, [build it from the fork](#3-real-stamping-on-testnet). In Git Bash, from a clone of this repository:
+
+```bash
+# 1. Download zots-0.2.0-nu8-windows-x86_64.exe from
+#    https://github.com/AlikhanZoldik/zopentimestamps/releases/tag/zots-0.2.0-nu8
+# 2. Check its SHA-256: this must print "OK"
+echo "49187ffb7da82be15f5662cc0f023564e005884a9dd854e1202f6f3e638696a1  zots-0.2.0-nu8-windows-x86_64.exe" | sha256sum -c
+# 3. Verify the real receipt with the issuer's published viewing key (no seed, no wallet, no .env)
+./zots-0.2.0-nu8-windows-x86_64.exe verify samples/proofstamp-test.txt.zots --file samples/proofstamp-test.txt --ufvk "$(cat samples/issuer-testnet.ufvk)"
+# → ✓ Hash matches original file … Key: issuer viewing key (no seed) … ✓ VALID TIMESTAMP (verified on-chain)
+```
+
+With zots built from [our fork](#3-real-stamping-on-testnet) yourself, the same check is:
 
 ```bash
 zots verify samples/proofstamp-test.txt.zots --file samples/proofstamp-test.txt --ufvk "$(cat samples/issuer-testnet.ufvk)"
@@ -132,6 +148,7 @@ To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on
 - [Check it yourself](#check-it-yourself)
 - [Run the demo locally](#run-the-demo-locally)
 - [Why](#why)
+- [The problem](#the-problem)
 - [What makes it different](#what-makes-it-different)
 - [Use case: certificates and diplomas](#use-case-certificates-and-diplomas)
 - [How it works](#how-it-works)
@@ -145,9 +162,10 @@ To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on
 - [Project structure and tests](#project-structure-and-tests)
 - [What was written with AI](#what-was-written-with-ai)
 - [Roadmap](#roadmap)
+- [Team](#team)
 - [Credits](#credits)
 
-## Why
+## The problem
 
 Diplomas, contracts, research data and audit logs often need an answer to *"did this exact file exist by then, and is it unchanged?"* The usual answers each give something away:
 
@@ -173,6 +191,7 @@ Compared with the usual ways to timestamp a document:
 | Where the file goes | Often uploaded to the service | Hashed locally | Hashed in the browser with Web Crypto, never uploaded |
 | What the chain shows | Usually no chain, or a public hash | A Merkle root in a transparent Bitcoin transaction | A shielded Zcash transaction. Memo, sender and amount are encrypted; that a transaction happened, when, and its fee are visible |
 | Who sees the fingerprint | The service | Calendar servers receive a hash combined with a random nonce, not the fingerprint itself | The issuer's ProofStamp server |
+| What it is for | Any file | Any file | Any file: a general tool, not a registry built for one kind of record (such as tenders or bounties) |
 | What a checker needs | Often an account with the service | The `.ots` file and a client tool | A browser: open the check link, or drop the file and the receipt. No account, nothing to install |
 | Many files at once | Varies | Yes, by aggregation | Yes, up to 64 files in one transaction with one receipt each |
 | Who can check | The service | Anyone, independently | Anyone holding the issuer's viewing key, on any ProofStamp server or with the zots CLI; without the key, only the issuer's server |
@@ -544,6 +563,10 @@ Disclosed in the spirit of the hackathon:
 1. Offer the NU8 port upstream to zOpenTimestamps, and make zots take its network from the configuration so mainnet can work.
 2. Offer the viewing-key check upstream too; accept an incoming viewing key, which reveals less than a full one.
 3. Persistent jobs and a revocation list for issuers.
+
+## Team
+
+- Alikhan Beisenbay
 
 ## Credits
 
