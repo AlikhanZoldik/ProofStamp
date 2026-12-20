@@ -2,6 +2,8 @@
 
 **▶ Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=9K6IYLp0krA)
 
+**▶ Live demo:** [proofstamp-demo.onrender.com](https://proofstamp-demo.onrender.com/). It runs in demo mode: a fake zots answers, every result says *simulated*, and no transaction is sent. The free instance sleeps when idle, so the first load can take about a minute.
+
 **ProofStamp shows that a file existed, unchanged, by the time of a Zcash transaction, without the file leaving your device or its fingerprint appearing on-chain in the clear: the browser hashes the file, a shielded transaction carries the hash in its encrypted memo, the holder keeps a small receipt, and it is checked with the issuer's viewing key (any ProofStamp server, or the zots CLI) or on the issuer's own server.**
 
 **Live proof on Zcash testnet**
