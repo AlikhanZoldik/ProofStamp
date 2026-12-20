@@ -1,5 +1,7 @@
 # ProofStamp
 
+**▶ Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=9K6IYLp0krA)
+
 **ProofStamp shows that a file existed, unchanged, by the time of a Zcash transaction, without the file leaving your device or its fingerprint appearing on-chain in the clear: the browser hashes the file, a shielded transaction carries the hash in its encrypted memo, the holder keeps a small receipt, and the issuer's server confirms it on request.**
 
 **Live proof on Zcash testnet**
@@ -18,8 +20,6 @@ zots verify samples/proofstamp-test.txt.zots     # → ✓ VALID TIMESTAMP (veri
 ```
 
 That output is real and kept as a test fixture ([`realVerifyOutput.testnet.json`](server/src/services/__fixtures__/realVerifyOutput.testnet.json)). Only the stamping wallet can decrypt the memo, so on another machine zots answers *"Could not decrypt transaction outputs"*. What you can check yourself, with no wallet: the explorer link above shows the transaction confirmed in block 4762440 (blockexplorer.one keeps only the last 14 days of testnet, so the link may stop working after early January 2027), and `sha256sum samples/proofstamp-test.txt` prints `b1d2d764…ff990587`, the `hash` in the receipt.
-
-**Demo video:** VIDEO_LINK
 
 Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fingerprint into the **encrypted memo of a shielded Zcash transaction** and gives you a small `.zots` receipt. Later, anyone with the file and the receipt can check it. The file never leaves the device. Stamping sends only its 64-character fingerprint; checking sends the fingerprint and the receipt.
 
