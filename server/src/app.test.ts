@@ -416,12 +416,13 @@ describe("simulated receipts on a real server", () => {
   });
 });
 
-describe("mainnet configuration", () => {
-  const mainnetEnv = { ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" };
+// The real zots supports only testnet (see config.ts), so a mainnet server exists only in simulation mode.
+describe("mainnet configuration (simulation mode only)", () => {
+  const mainnetEnv = { ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", PROOFSTAMP_SIMULATE: "true" };
 
   it("reports mainnet in health", async () => {
     const { base } = await start({ env: mainnetEnv });
-    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({ network: "mainnet", simulated: false });
+    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({ network: "mainnet", simulated: true });
   });
 
   it("rejects a testnet receipt with invalid_proof before running zots", async () => {

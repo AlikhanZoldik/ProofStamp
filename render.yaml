@@ -1,0 +1,24 @@
+# Render Blueprint: the public ProofStamp DEMO, in simulation mode.
+#
+# No wallet, no seed and no zots binary: a fake zots inside the server answers,
+# every result says "simulated", and nothing is sent to any chain. Do not add
+# ZOTS_SEED or ZOTS_BIN here; real stamping does not belong on a public demo.
+services:
+  - type: web
+    runtime: node
+    name: proofstamp-demo
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/server/src/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PROOFSTAMP_SIMULATE
+        value: "true"
+      # Render routes traffic to the port in PORT; the server must listen on all interfaces.
+      - key: HOST
+        value: 0.0.0.0
+      # Behind Render's proxy, so per-IP rate limits see the client address.
+      - key: PROOFSTAMP_TRUST_PROXY
+        value: "true"

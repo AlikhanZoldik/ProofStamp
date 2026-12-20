@@ -23,7 +23,7 @@ describe("loadConfig", () => {
   it("refuses mainnet unless PROOFSTAMP_ALLOW_MAINNET is exactly true", () => {
     expect(() => loadConfig({ ZOTS_NETWORK: "mainnet" })).toThrow(ConfigError);
     expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "1" })).toThrow(ConfigError);
-    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("mainnet");
+    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", PROOFSTAMP_SIMULATE: "true" }).network).toBe("mainnet");
     expect(loadConfig({}).network).toBe("testnet");
     expect(loadConfig({ PROOFSTAMP_ALLOW_MAINNET: "true" }).network).toBe("testnet");
   });
@@ -57,12 +57,18 @@ describe("loadConfig", () => {
     expect(loadConfig({ ZOTS_SEED: "   " }).seedConfigured).toBe(false);
   });
 
+  it("refuses mainnet with the real zots, even with PROOFSTAMP_ALLOW_MAINNET=true (zots supports only testnet)", () => {
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" })).toThrow(/supports only testnet/);
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", ZOTS_BIN: "/usr/local/bin/zots" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_SIMULATE: "true" })).toThrow(ConfigError);
+  });
+
   it("has default per-IP limits that can be changed or turned off", () => {
     expect(loadConfig({}).stampRateLimit).toEqual({ max: 6, windowMs: 3_600_000 });
     expect(loadConfig({}).verifyRateLimit.max).toBe(60);
     expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_HOUR: "0" }).stampRateLimit.max).toBe(0);
     expect(loadConfig({}).stampDailyLimit).toEqual({ max: 48, windowMs: 86_400_000 });
-    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true" }).stampDailyLimit.max).toBe(10);
+    expect(loadConfig({ ZOTS_NETWORK: "mainnet", PROOFSTAMP_ALLOW_MAINNET: "true", PROOFSTAMP_SIMULATE: "true" }).stampDailyLimit.max).toBe(10);
     expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "3" }).stampDailyLimit.max).toBe(3);
     expect(loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "0" }).stampDailyLimit.max).toBe(0);
     expect(() => loadConfig({ PROOFSTAMP_STAMP_LIMIT_PER_DAY: "-1" })).toThrow(/PROOFSTAMP_STAMP_LIMIT_PER_DAY/);

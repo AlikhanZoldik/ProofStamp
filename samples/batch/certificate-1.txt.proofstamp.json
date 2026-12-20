@@ -1,0 +1,28 @@
+{
+  "proofstamp_batch": 1,
+  "leaf_hash": "b76d8c959e88849cdc4cd49e5c52c2cce1f24e73bb6e06839cbfd63b0be40e30",
+  "path": [
+    {
+      "side": "right",
+      "hash": "5e504feca06567ee2018dd242438ee2a857b594f80e828e8b8dbf94832abe191"
+    },
+    {
+      "side": "right",
+      "hash": "ece46681d1525b6858051fc1553157f25e2c3d3f2ef073c8f5865bb9ce712b9c"
+    }
+  ],
+  "zots": {
+    "version": 1,
+    "hash": "ea4917cb4ef5a91bc564ee1ff2413bc5e7b84ab695019cd28f58eada1d1180b5",
+    "hash_algorithm": "sha256",
+    "attestations": [
+      {
+        "network": "testnet",
+        "txid": "7fb10f58913a295b79e18dd21ad272e53a1a3a825b94225f335f8e436f0fabca",
+        "block_height": 4765146,
+        "block_time": 1797752738,
+        "memo_offset": 0
+      }
+    ]
+  }
+}

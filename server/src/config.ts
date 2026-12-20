@@ -72,6 +72,14 @@ export function loadConfig(env: Env = process.env): AppConfig {
         'ZOTS_NETWORK is "mainnet", which spends real ZEC. Set PROOFSTAMP_ALLOW_MAINNET=true as well to confirm, or use testnet.',
       );
     }
+    // zots (upstream and our fork) uses testnet consensus parameters for every wallet operation;
+    // ZOTS_NETWORK only labels the proof. A real mainnet run would mislabel testnet stamps or fail,
+    // so only the fake zots of simulation mode may run on "mainnet".
+    if (env.PROOFSTAMP_SIMULATE !== "true") {
+      throw new ConfigError(
+        'ZOTS_NETWORK is "mainnet", but zots supports only testnet: it builds every transaction with testnet parameters and only labels the proof "mainnet". ProofStamp refuses to start. Use testnet.',
+      );
+    }
     network = "mainnet";
   } else if (networkRaw !== undefined && networkRaw !== "" && networkRaw !== "testnet") {
     throw new ConfigError('ZOTS_NETWORK must be "testnet" (the default) or "mainnet". ProofStamp refuses to start on anything else.');
