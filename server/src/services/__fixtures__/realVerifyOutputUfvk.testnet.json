@@ -1,0 +1,27 @@
+{
+  "_about": "REAL zots verify --ufvk output (no seed): zots 0.2.0 from AlikhanZoldik/zopentimestamps nu8-upgrade plus the viewing-key verify change, Zcash testnet. Captured by running zots without ZOTS_SEED and with no .env, checking the real receipt in realProof.testnet.json with the issuer wallet's unified full viewing key (valid, memo_mismatch, fetch_not_found) and with the viewing key of the public BIP-39 test vector wallet ('abandon ... art', never funded) for other_wallet. Sanitized: the temp proof folder is replaced with <proof-dir>; no key appears in the output. Timestamps in stderr are the capture time.",
+  "zotsVersion": "0.2.0",
+  "capturedAt": "2026-12-20",
+  "cases": {
+    "valid": {
+      "exitCode": 0,
+      "stdout": "\nVerifying Timestamp\n───────────────────\n  Proof: <proof-dir>\\proof.zots\n  Hash (SHA-256): b1d2d76476188726e4b7a0796a0902140e767b803123b0ad648b53a6ff990587\n  → Verifying against blockchain...\n  Key: issuer viewing key (no seed)\n\n✓ VALID TIMESTAMP (verified on-chain)\n  Network: testnet\n  Block: 4762440\n  Time: 2026-12-19T12:50:13+00:00\n  TXID: 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516\n  Explorer: \u001b]8;;https://blockexplorer.one/zcash/testnet/tx/26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516\u001b\\https://blockexplorer.one/zcash/testnet/tx/26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516\u001b]8;;\u001b\\\n",
+      "stderr": "2026-12-20T07:39:43.255081Z  INFO Starting verification for proof <proof-dir>\\proof.zots\n2026-12-20T07:39:43.264495Z  INFO Fetching transaction 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516 on testnet for verification\n2026-12-20T07:39:43.610260Z  INFO Verifying timestamp transaction\n2026-12-20T07:39:43.827324Z  INFO Found matching memo in Ironwood output\n"
+    },
+    "memo_mismatch": {
+      "exitCode": 0,
+      "stdout": "\nVerifying Timestamp\n───────────────────\n  Proof: <proof-dir>\\proof.zots\n  Hash (SHA-256): 0000000000000000000000000000000000000000000000000000000000000001\n  → Verifying against blockchain...\n  Key: issuer viewing key (no seed)\n\n✗ VERIFICATION FAILED\n  Reason: Transaction found but memo hash does not match\n  TXID: 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516\n",
+      "stderr": "2026-12-20T07:39:43.880870Z  INFO Starting verification for proof <proof-dir>\\proof.zots\n2026-12-20T07:39:43.890159Z  INFO Fetching transaction 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516 on testnet for verification\n2026-12-20T07:39:44.230214Z  INFO Verifying timestamp transaction\n"
+    },
+    "fetch_not_found": {
+      "exitCode": 1,
+      "stdout": "\nVerifying Timestamp\n───────────────────\n  Proof: <proof-dir>\\proof.zots\n  Hash (SHA-256): b1d2d76476188726e4b7a0796a0902140e767b803123b0ad648b53a6ff990587\n  → Verifying against blockchain...\n  Key: issuer viewing key (no seed)\n",
+      "stderr": "2026-12-20T07:39:44.500137Z  INFO Starting verification for proof <proof-dir>\\proof.zots\n2026-12-20T07:39:44.509472Z  INFO Fetching transaction 00000000000000000000000000000000000000000000000000000000000000ff on testnet for verification\n2026-12-20T07:39:44.850451Z  INFO Verifying timestamp transaction\nError: Failed to fetch transaction: Status { code: NotFound, message: \"GetTransaction: getrawtransaction 00000000000000000000000000000000000000000000000000000000000000ff failed: -5: Transaction not found in mempool or best chain\", metadata: MetadataMap { headers: {\"date\": \"Sun, 20 Dec 2026 07:39:44 GMT\", \"content-type\": \"application/grpc\", \"trailer\": \"Grpc-Status\", \"trailer\": \"Grpc-Message\", \"trailer\": \"Grpc-Status-Details-Bin\", \"x-backend\": \"eu-ams\", \"x-region\": \"ams\", \"server\": \"Fly/4477299af (2026-12-18)\", \"via\": \"2 fly.io, 2 fly.io\", \"fly-request-id\": \"01MA968V1XXC0WS0M56BFEEFBR-fra\"} }, source: None }\n"
+    },
+    "other_wallet": {
+      "exitCode": 0,
+      "stdout": "\nVerifying Timestamp\n───────────────────\n  Proof: <proof-dir>\\proof.zots\n  Hash (SHA-256): b1d2d76476188726e4b7a0796a0902140e767b803123b0ad648b53a6ff990587\n  → Verifying against blockchain...\n  Key: issuer viewing key (no seed)\n\n✗ VERIFICATION FAILED\n  Reason: Could not decrypt transaction outputs. This may be a transaction from a different wallet.\n  TXID: 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516\n",
+      "stderr": "2026-12-20T07:39:45.001167Z  INFO Starting verification for proof <proof-dir>\\proof.zots\n2026-12-20T07:39:45.002840Z  INFO Fetching transaction 26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516 on testnet for verification\n2026-12-20T07:39:45.350350Z  INFO Verifying timestamp transaction\n"
+    }
+  }
+}

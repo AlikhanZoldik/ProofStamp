@@ -14,6 +14,7 @@ import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js"
 import { createStamper } from "./services/stamp.js";
 import { createVerifier, type Verifier } from "./services/verify.js";
 import { WalletProbe } from "./services/walletProbe.js";
+import { simulatedViewingKey } from "../../shared/src/viewingKey.js";
 
 const HASH = "a".repeat(64);
 const OTHER = "b".repeat(64);
@@ -90,6 +91,7 @@ describe("GET /api/health", () => {
       wallet: "ready",
       stampBlocker: null,
       liveVerifyEnabled: false,
+      independentCheckReady: false,
     });
     expect(text).not.toContain(SEED_PLACEHOLDER);
     expect(text).not.toContain("zots.exe");
@@ -597,5 +599,102 @@ describe("batch stamping (Merkle tree, one transaction)", () => {
     const res = await post("/api/stamp/batch", { hashes: FILES });
     expect(res.status).toBe(503);
     expect(stamper).not.toHaveBeenCalled();
+  });
+});
+
+describe("independent check with the issuer's viewing key", () => {
+  // Synthetic, format-only key: not a real viewing key.
+  const KEY = "uviewtest1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l".repeat(10);
+  const LIVE = { PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" };
+
+  it("passes the key to the verifier and marks the answer independent, without echoing the key", async () => {
+    const { post, verify } = await start({ env: LIVE });
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey: KEY });
+    const text = await res.text();
+    expect(JSON.parse(text)).toMatchObject({ status: "valid", independent: true });
+    expect(verify).toHaveBeenCalledWith(confirmedProof, KEY);
+    expect(text).not.toContain(KEY);
+  });
+
+  it("works on a server with zots but no seed", async () => {
+    const config = loadConfig({ ZOTS_BIN: BIN, ...LIVE });
+    expect(config.seedConfigured).toBe(false);
+    const { base, post, verify } = await start({ config });
+    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({ seedConfigured: false, independentCheckReady: true });
+    expect(await (await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey: KEY })).json()).toMatchObject({
+      status: "valid",
+      independent: true,
+    });
+    // Without a key, the same server cannot check: it has no wallet.
+    expect((await post("/api/verify", { proof: confirmedProof, fileHash: HASH })).status).toBe(503);
+    expect(verify).toHaveBeenCalledOnce();
+  });
+
+  it("refuses without zots, even with a key", async () => {
+    const { post, verify } = await start({ env: LIVE, binFound: false });
+    expect((await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey: KEY })).status).toBe(503);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a mainnet key on a testnet server", "uview1" + "q".repeat(300)],
+    ["an option-like value", "--help"],
+    ["a non-string", 12],
+    ["a key with a newline", KEY.slice(0, 40) + "\n" + KEY.slice(40)],
+  ])("rejects %s with 400 invalid_viewing_key before running zots", async (_label, viewingKey) => {
+    const { post, verify } = await start({ env: LIVE });
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_viewing_key" });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown body keys", async () => {
+    const { post } = await start({ env: LIVE });
+    const res = await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey: KEY, extra: 1 });
+    expect(res.status).toBe(400);
+  });
+
+  it("says the key does not match when zots cannot decrypt with it", async () => {
+    const { post } = await start({ env: LIVE, verifier: async () => "cannot_verify" });
+    const body = await (await post("/api/verify", { proof: confirmedProof, fileHash: HASH, viewingKey: KEY })).json();
+    expect(body).toMatchObject({ status: "cannot_verify", independent: true });
+    expect(body.message).toMatch(/viewing key/);
+  });
+
+  it("still compares fingerprints first: a changed file is modified without running zots", async () => {
+    const { post, verify } = await start({ env: LIVE });
+    expect(await (await post("/api/verify", { proof: confirmedProof, fileHash: OTHER, viewingKey: KEY })).json()).toMatchObject({
+      status: "modified",
+      independent: true,
+    });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("in simulation mode, accepts only the demo issuer's key", async () => {
+    const base = loadConfig({ PROOFSTAMP_SIMULATE: "true" });
+    const config = { ...base, zotsBin: SIMULATED_BIN };
+    const run = createSimulatedZots({ network: "testnet", stampDelayMs: 5, verifyDelayMs: 1 });
+    const app = await start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run) });
+    const health = await (await fetch(`${app.base}/api/health`)).json();
+    expect(health).toMatchObject({ independentCheckReady: true, simulatedViewingKey: simulatedViewingKey("testnet") });
+
+    const created = (await (await app.post("/api/stamp", { hash: HASH })).json()) as { jobId: string };
+    let job: { status: string; proof?: unknown } = { status: "pending" };
+    for (let i = 0; i < 50 && job.status !== "succeeded"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      job = await (await fetch(`${app.base}/api/stamp/${created.jobId}`)).json();
+    }
+    const demoKey = simulatedViewingKey("testnet");
+    expect(await (await app.post("/api/verify", { proof: job.proof, fileHash: HASH, viewingKey: demoKey })).json()).toMatchObject({
+      status: "valid",
+      independent: true,
+      simulated: true,
+    });
+    expect(await (await app.post("/api/verify", { proof: job.proof, fileHash: HASH, viewingKey: KEY })).json()).toMatchObject({
+      status: "cannot_verify",
+      independent: true,
+      simulated: true,
+    });
   });
 });

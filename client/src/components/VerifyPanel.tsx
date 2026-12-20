@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { HealthResponse, VerifyResponse } from "../../../shared/src/api.js";
 import { MAX_PROOF_BYTES } from "../../../shared/src/proof.js";
 import { parseReceiptText, type ReceiptCheck } from "../../../shared/src/receipt.js";
+import { UFVK_PREFIX, viewingKeyProblem } from "../../../shared/src/viewingKey.js";
 import { api } from "../lib/api";
 import { receiptFromHash } from "../lib/verifyLink";
 import { CheckLink } from "./CheckLink";
@@ -24,7 +25,20 @@ const MODIFIED: VerifyResponse = {
   message: "The document's fingerprint differs from the one in the receipt. The file has changed since it was stamped, or it is a different file.",
 };
 
-export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse | null; linkHash?: string }) {
+/**
+ * The check page. With `independent`, the person checking also gives the issuer's viewing key, and the server
+ * checks with that key instead of its own wallet: no seed involved, and it works on any ProofStamp server.
+ */
+export function VerifyPanel({
+  health,
+  linkHash = "",
+  independent = false,
+}: {
+  health: HealthResponse | null;
+  linkHash?: string;
+  independent?: boolean;
+}) {
+  const [viewingKey, setViewingKey] = useState("");
   const [doc, chooseDoc] = useHashedFile();
   const [proof, setProof] = useState<LoadedProof>(null);
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
@@ -69,8 +83,11 @@ export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse 
 
   const proofCheck = proof && "check" in proof ? proof.check : null;
   const validProof = proofCheck?.ok ? proofCheck : null;
-  const canCheck = doc.state === "ready" && validProof !== null && outcome.kind !== "checking";
-  const onChain = health?.liveVerifyEnabled === true || health?.simulated === true;
+  const key = viewingKey.trim();
+  const keyProblem = independent && key !== "" ? viewingKeyProblem(key, health?.network ?? "testnet") : null;
+  const keyReady = !independent || (key !== "" && keyProblem === null);
+  const canCheck = doc.state === "ready" && validProof !== null && keyReady && outcome.kind !== "checking";
+  const onChain = independent ? health?.independentCheckReady === true : health?.liveVerifyEnabled === true || health?.simulated === true;
 
   async function check() {
     if (doc.state !== "ready" || !validProof) return;
@@ -82,7 +99,11 @@ export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse 
     }
     setOutcome({ kind: "checking" });
     try {
-      const response = await api.verify(validProof.kind === "batch" ? validProof.receipt : validProof.proofCheck.proof, doc.digest);
+      const response = await api.verify(
+        validProof.kind === "batch" ? validProof.receipt : validProof.proofCheck.proof,
+        doc.digest,
+        independent ? key : undefined,
+      );
       if (mine === ticket.current) setOutcome({ kind: "result", response });
     } catch (error) {
       if (mine === ticket.current) setOutcome({ kind: "failed", message: error instanceof Error ? error.message : "The check could not be completed." });
@@ -141,7 +162,52 @@ export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse 
         </div>
       )}
 
-      {health && !onChain && (
+      {independent && (
+        <div className="keyfield">
+          <label className="drop-label" htmlFor="issuer-viewing-key">
+            Issuer's viewing key
+          </label>
+          <textarea
+            id="issuer-viewing-key"
+            className="keyfield-input"
+            rows={3}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={`${UFVK_PREFIX[health?.network ?? "testnet"]}…`}
+            value={viewingKey}
+            onChange={(e) => {
+              reset();
+              setViewingKey(e.currentTarget.value);
+            }}
+            aria-describedby="issuer-viewing-key-hint"
+          />
+          <p className="drop-hint" id="issuer-viewing-key-hint">
+            The unified full viewing key the issuer published (it starts with <code>{UFVK_PREFIX[health?.network ?? "testnet"]}</code>). zots
+            decrypts the memo with it instead of this server's wallet, so the check does not depend on the issuer's server. Take the key from a
+            place you trust to belong to the issuer: a Valid result shows that the wallet of this key stamped the file. The key can read the
+            issuer's transactions but cannot spend; this server uses it for this check only and does not store or log it.
+          </p>
+          {health?.simulatedViewingKey && (
+            <button type="button" className="button button-small" onClick={() => { reset(); setViewingKey(health.simulatedViewingKey ?? ""); }}>
+              Use the demo issuer's key (simulated)
+            </button>
+          )}
+          {keyProblem && (
+            <p className="note note-error" role="alert">
+              {keyProblem}
+            </p>
+          )}
+        </div>
+      )}
+
+      {health && !onChain && independent && (
+        <p className="note note-warn">
+          This server cannot check with a viewing key: it needs the zots binary and on-chain checking switched on. A check here compares
+          fingerprints only.
+        </p>
+      )}
+
+      {health && !onChain && !independent && (
         <p className="note note-warn">
           On-chain checking is switched off on this server for now, so a check compares fingerprints only. It is switched on once the server's
           reading of zots output has been tested against a real run.
@@ -163,7 +229,7 @@ export function VerifyPanel({ health, linkHash = "" }: { health: HealthResponse 
           <Verdict response={{ status: "error", message: outcome.message }} network={health?.network ?? "testnet"} />
         )}
         {outcome.kind === "result" && <Verdict response={outcome.response} network={health?.network ?? "testnet"} />}
-        {outcome.kind === "result" && validProof && outcome.response.status === "valid" && (
+        {!independent && outcome.kind === "result" && validProof && outcome.response.status === "valid" && (
           <CheckLink
             receipt={validProof.kind === "batch" ? validProof.receipt : validProof.proofCheck.proof}
             fileName={doc.state === "ready" ? doc.file.name : "this document"}

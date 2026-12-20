@@ -71,6 +71,15 @@ export interface VerifyResponse {
   batch?: true;
   /** Present and true when the server runs in simulation mode: nothing was checked on-chain. */
   simulated?: true;
+  /** Present and true when the check used a viewing key sent with the request, not this server's wallet. */
+  independent?: true;
+}
+
+/** POST /api/verify body. `viewingKey` (a UFVK) makes the check independent of this server's wallet. */
+export interface VerifyRequest {
+  proof: ZotsProof | BatchReceipt;
+  fileHash: string;
+  viewingKey?: string;
 }
 
 export interface HealthResponse {
@@ -90,6 +99,10 @@ export interface HealthResponse {
   stampBlocker: StampBlocker | null;
   /** True only after a real, sanitized `zots verify` fixture exists and the gate is enabled. */
   liveVerifyEnabled: boolean;
+  /** True when this server can check a receipt with a viewing key sent by the client (zots present, on-chain checks on; no seed needed). */
+  independentCheckReady: boolean;
+  /** Simulation mode only: the made-up key of the demo issuer, so the independent check can be tried. */
+  simulatedViewingKey?: string;
 }
 
 /**
@@ -116,6 +129,8 @@ export type ApiErrorCode =
   | "invalid_request"
   /** A hash is not exactly 64 lowercase hex characters. */
   | "invalid_hash"
+  /** A viewing key is not a unified full viewing key for this server's network. */
+  | "invalid_viewing_key"
   /** The request body is over the size limit. */
   | "too_large"
   /** zots is not configured on this server. */

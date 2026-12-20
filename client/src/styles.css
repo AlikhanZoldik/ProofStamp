@@ -1079,3 +1079,26 @@ a.button {
     transition: none;
   }
 }
+
+/* Issuer's viewing key on the "Check with a viewing key" tab. */
+.keyfield {
+  display: grid;
+  gap: 8px;
+}
+
+.keyfield-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: 0.85rem/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  word-break: break-all;
+  resize: vertical;
+}
+
+.keyfield-input:focus-visible {
+  outline: 3px solid var(--zec);
+  outline-offset: 1px;
+}

@@ -55,5 +55,6 @@ export const api = {
   startBatchStamp: (hashes: string[]) =>
     request<Pick<StampJobResponse, "jobId" | "status" | "batchSize">>("/api/stamp/batch", json({ hashes })),
   stampJob: (jobId: string) => request<StampJobResponse>(`/api/stamp/${encodeURIComponent(jobId)}`),
-  verify: (proof: ZotsProof | BatchReceipt, fileHash: string) => request<VerifyResponse>("/api/verify", json({ proof, fileHash })),
+  verify: (proof: ZotsProof | BatchReceipt, fileHash: string, viewingKey?: string) =>
+    request<VerifyResponse>("/api/verify", json(viewingKey ? { proof, fileHash, viewingKey } : { proof, fileHash })),
 };

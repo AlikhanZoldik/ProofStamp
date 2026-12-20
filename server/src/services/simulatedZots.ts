@@ -15,6 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { SIMULATED_TXID_PREFIX, type ZcashNetwork } from "../../../shared/src/network.js";
+import { simulatedViewingKey } from "../../../shared/src/viewingKey.js";
 import type { ZotsRunResult, ZotsRunner } from "./zotsRunner.js";
 
 /** Placeholder passed as the binary path in simulation mode. Never executed. */
@@ -102,6 +103,21 @@ export function createSimulatedZots(options: SimulatorOptions): ZotsRunner {
         exitCode: 1,
         stdout: header,
         stderr: lines(`Error: Failed to fetch transaction: Status { code: NotFound, message: "simulated chain has no such transaction" }`),
+      });
+    }
+    const viewingKey = argAfter(args, "--ufvk");
+    if (viewingKey !== null && viewingKey !== simulatedViewingKey(options.network)) {
+      // Any key but the demo issuer's belongs to a different wallet, which cannot decrypt the memo.
+      return done({
+        stdout:
+          header +
+          lines(
+            "  Key: issuer viewing key (no seed)",
+            "",
+            "✗ VERIFICATION FAILED",
+            "  Reason: Could not decrypt transaction outputs. This may be a transaction from a different wallet.",
+            `  TXID: ${txid}`,
+          ),
       });
     }
     if (entry.hash !== proof.hash) {

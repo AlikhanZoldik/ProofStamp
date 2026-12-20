@@ -9,6 +9,7 @@ import { api } from "./lib/api";
 const TABS = [
   { id: "stamp", label: "Stamp a document" },
   { id: "verify", label: "Check a receipt" },
+  { id: "independent", label: "Check with a viewing key" },
   { id: "certificates", label: "Certificates" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -21,7 +22,7 @@ export function App() {
   const [tab, setTab] = useState<TabId>(INITIAL_HASH.startsWith(`#${CHECK_PARAM}=`) ? "verify" : "stamp");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ stamp: null, verify: null, certificates: null });
+  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ stamp: null, verify: null, independent: null, certificates: null });
 
   useEffect(() => {
     api.health().then(setHealth, () => setHealthError(true));
@@ -125,6 +126,13 @@ export function App() {
         <section className="panel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden={tab !== "verify"}>
           <VerifyPanel health={health} linkHash={INITIAL_HASH} />
         </section>
+        <section className="panel" role="tabpanel" id="panel-independent" aria-labelledby="tab-independent" hidden={tab !== "independent"}>
+          <p className="note">
+            Check a receipt without the issuer's server or its wallet: give the issuer's published viewing key, and zots on this server decrypts
+            the memo with it. Any ProofStamp server can run this check, including one you run yourself with no wallet at all.
+          </p>
+          <VerifyPanel health={health} independent />
+        </section>
         <section className="panel" role="tabpanel" id="panel-certificates" aria-labelledby="tab-certificates" hidden={tab !== "certificates"}>
           <CertificatesGuide onGo={go} />
         </section>
@@ -143,10 +151,10 @@ export function App() {
               <dd>A Valid receipt shows this exact file existed when it was stamped. It says nothing about whether its content is true.</dd>
             </div>
             <div>
-              <dt>Checked by the issuer</dt>
+              <dt>Checked by the issuer, or with its viewing key</dt>
               <dd>
-                Only the stamping wallet can read the encrypted memo, so a receipt is checked on the ProofStamp server that issued it. This is
-                not trustless verification.
+                Only the stamping wallet can read the encrypted memo. A receipt is checked on the ProofStamp server that issued it, or on any
+                server with the viewing key the issuer published. Either way you trust that the key or server is really the issuer's.
               </dd>
             </div>
             <div>

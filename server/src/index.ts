@@ -43,7 +43,7 @@ const verifier = createVerifier(zotsConfig, run);
 const app = createApp({
   config,
   stampJobs: new StampJobs(stamper, queue),
-  verifier: (proof) => queue.run(() => verifier(proof)),
+  verifier: (proof, viewingKey) => queue.run(() => verifier(proof, viewingKey)),
   binaryExists,
   zotsVersion: () => version.current(),
   wallet: () => wallet?.current() ?? "not_configured",

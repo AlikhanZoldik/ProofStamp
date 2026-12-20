@@ -26,7 +26,14 @@ export const VERDICTS: Record<VerifyStatus, { word: string; tone: Tone; next: st
  * The verdict to show. A simulated `valid` gets its own word and explanation,
  * so a demo result never reads like a real one.
  */
-export function verdictFor(status: VerifyStatus, simulated: boolean): { word: string; tone: Tone; next: string } {
+export function verdictFor(status: VerifyStatus, simulated: boolean, independent = false): { word: string; tone: Tone; next: string } {
+  if (independent && status === "cannot_verify") {
+    return {
+      word: "Key does not match",
+      tone: "unclear",
+      next: "The viewing key cannot read this transaction: the receipt was stamped by another wallet, or the key is not the issuer's. Not confirmed.",
+    };
+  }
   if (simulated && status === "valid") {
     return {
       word: "Valid (simulated)",

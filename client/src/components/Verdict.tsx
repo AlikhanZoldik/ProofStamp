@@ -31,7 +31,7 @@ function VerdictIcon({ tone }: { tone: Tone }) {
 /** The large result of a check. Only `valid` ever shows the word Valid. */
 export function Verdict({ response, network }: { response: VerifyResponse; network: ZcashNetwork }) {
   const simulated = response.simulated === true;
-  const v = verdictFor(response.status, simulated);
+  const v = verdictFor(response.status, simulated, response.independent === true);
   return (
     <section className={`verdict verdict-${v.tone}${simulated ? " verdict-simulated" : ""}`} aria-labelledby="verdict-word">
       <h3 className="verdict-word" id="verdict-word">
@@ -62,6 +62,9 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
             </dd>
           </dl>
           <p className="note note-quiet">Block height and time: recorded in proof (not verified by zots).</p>
+          {response.independent && (
+            <p className="note note-quiet">Checked with the viewing key you gave, not with this server's wallet.</p>
+          )}
           {response.batch && (
             <p className="note note-quiet">
               Stamped in a batch: the document's fingerprint leads through the receipt's Merkle path to the root that was stamped.

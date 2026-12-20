@@ -4,6 +4,7 @@ import { isSha256Hex } from "../../../shared/src/hash.js";
 import { isSimulatedTxid } from "../../../shared/src/network.js";
 import { batchProblem, buildMerkleTree } from "../../../shared/src/merkle.js";
 import { batchPathLeadsToRoot, validateReceipt } from "../../../shared/src/receipt.js";
+import { simulatedViewingKey, viewingKeyProblem } from "../../../shared/src/viewingKey.js";
 import type { AppConfig } from "../config.js";
 import type { StampBatch, StampJobs } from "../jobs/stampJobs.js";
 import { logEvent } from "../log.js";
@@ -104,6 +105,8 @@ export function createApiRouter(deps: ApiDeps): Router {
   const verifyLimiter = new RateLimiter(config.verifyRateLimit);
 
   const configured = () => config.simulate || (deps.binaryExists(config.zotsBin) && config.seedConfigured);
+  // A check with the issuer's viewing key decrypts with that key, so it needs zots but no seed.
+  const configuredForViewingKey = () => config.simulate || deps.binaryExists(config.zotsBin);
   const walletState = (): WalletState => (config.simulate ? "simulated" : configured() ? deps.wallet() : "not_configured");
   const stampBlocker = () => walletBlocker(walletState(), config.network);
   // Simulated output is produced by our own fake zots, so the real-output gate does not apply.
@@ -127,6 +130,8 @@ export function createApiRouter(deps: ApiDeps): Router {
       wallet,
       stampBlocker: blocker,
       liveVerifyEnabled: config.liveVerifyEnabled,
+      independentCheckReady: onChainCheckEnabled() && configuredForViewingKey(),
+      ...(config.simulate ? { simulatedViewingKey: simulatedViewingKey(config.network) } : {}),
     };
     res.json(body);
   });
@@ -197,11 +202,24 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   router.post("/verify", async (req, res) => {
     const body: unknown = req.body;
-    if (!isObjectWithExactKeys(body, ["proof", "fileHash"])) {
-      return sendError(res, 400, "invalid_request", 'Send a JSON body of the form { "proof": { ... }, "fileHash": "<64 lowercase hex>" }.');
+    const withKey = isObjectWithExactKeys(body, ["proof", "fileHash", "viewingKey"]);
+    if (!withKey && !isObjectWithExactKeys(body, ["proof", "fileHash"])) {
+      return sendError(
+        res,
+        400,
+        "invalid_request",
+        'Send a JSON body of the form { "proof": { ... }, "fileHash": "<64 lowercase hex>" }, optionally with "viewingKey": "<the issuer\'s unified full viewing key>".',
+      );
     }
     if (!isSha256Hex(body.fileHash)) {
       return sendError(res, 400, "invalid_hash", "fileHash must be exactly 64 lowercase hex characters (a SHA-256 digest).");
+    }
+    // The key is validated before anything else uses it, and never logged or echoed back.
+    let viewingKey: string | undefined;
+    if (withKey) {
+      const problem = viewingKeyProblem(body.viewingKey, config.network);
+      if (problem) return sendError(res, 400, "invalid_viewing_key", problem);
+      viewingKey = body.viewingKey as string;
     }
 
     const receipt = validateReceipt(body.proof, config.network);
@@ -210,7 +228,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     }
     const isBatch = receipt.kind === "batch";
     const batchMark = isBatch ? ({ batch: true } as const) : {};
-    const answer = (body: VerifyResponse, httpStatus = 200) => reply(res, { ...body, ...batchMark }, httpStatus);
+    const keyMark = viewingKey ? ({ independent: true } as const) : {};
+    const answer = (body: VerifyResponse, httpStatus = 200) => reply(res, { ...body, ...batchMark, ...keyMark }, httpStatus);
     if (isBatch && !(await batchPathLeadsToRoot(receipt.receipt))) {
       return answer(
         { status: "invalid_proof", message: "This batch receipt is damaged: its Merkle path does not lead to the stamped root.", errors: ["Merkle path does not match."] },
@@ -243,16 +262,23 @@ export function createApiRouter(deps: ApiDeps): Router {
       });
     }
     // Checking spends nothing, so it needs a configured zots but not a funded or freshly synced wallet.
-    if (!configured()) return sendError(res, 503, "not_configured", NOT_CONFIGURED);
+    if (viewingKey ? !configuredForViewingKey() : !configured()) {
+      return sendError(
+        res,
+        503,
+        "not_configured",
+        viewingKey ? "This server has no zots binary (ZOTS_BIN), which a check with a viewing key needs. No seed is needed." : NOT_CONFIGURED,
+      );
+    }
     if (!withinLimit(verifyLimiter, req, res, "verify")) return;
 
     let outcome;
     try {
-      outcome = await verifier(check.proof);
+      outcome = await verifier(check.proof, viewingKey);
     } catch {
       outcome = "error" as const;
     }
-    logEvent("verify", "finished", { outcome });
+    logEvent("verify", "finished", { outcome, mode: viewingKey ? "viewing_key" : "wallet" });
 
     const { network, txid, block_height, block_time } = check.attestation;
     switch (outcome) {
@@ -261,7 +287,9 @@ export function createApiRouter(deps: ApiDeps): Router {
           status: "valid",
           message: config.simulate
             ? "SIMULATED: the fake zots found this hash in its pretend transaction. Nothing was checked on a real chain."
-            : `zots found this hash in the transaction's memo on ${where}.`,
+            : viewingKey
+              ? `zots decrypted the transaction's memo on ${where} with the viewing key you gave and found this hash in it. This server's wallet was not used. It shows that the wallet this key belongs to stamped the file; check that the key really is the issuer's.`
+              : `zots found this hash in the transaction's memo on ${where}.`,
           recorded: { network, txid, block_height, block_time },
         });
       case "not_found":
@@ -269,7 +297,9 @@ export function createApiRouter(deps: ApiDeps): Router {
       case "cannot_verify":
         return answer({
           status: "cannot_verify",
-          message: "This server's wallet cannot read the transaction. The proof was probably issued by a different ProofStamp server; verify it there.",
+          message: viewingKey
+            ? "This viewing key cannot read the transaction. The receipt was stamped by a different wallet than the one this key belongs to, or the key is not the issuer's."
+            : "This server's wallet cannot read the transaction. The proof was probably issued by a different ProofStamp server; verify it there, or check it with that issuer's viewing key.",
         });
       default:
         return answer({ status: "error", message: "Verification did not give a clear result. The proof is not confirmed as valid." });
