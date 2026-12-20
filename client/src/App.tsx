@@ -127,7 +127,7 @@ export function App() {
           <VerifyPanel health={health} linkHash={INITIAL_HASH} />
         </section>
         <section className="panel" role="tabpanel" id="panel-independent" aria-labelledby="tab-independent" hidden={tab !== "independent"}>
-          <p className="note">
+          <p className="note panel-intro">
             Check a receipt without the issuer's server or its wallet: give the issuer's published viewing key, and zots on this server decrypts
             the memo with it. Any ProofStamp server can run this check, including one you run yourself with no wallet at all.
           </p>

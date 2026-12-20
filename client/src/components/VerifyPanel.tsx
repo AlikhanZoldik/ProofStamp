@@ -164,6 +164,23 @@ export function VerifyPanel({
 
       {independent && (
         <div className="keyfield">
+          <div className="note note-warn" role="note" aria-labelledby="viewing-key-warning">
+            <p id="viewing-key-warning">
+              <strong>Before you paste a key</strong>
+            </p>
+            <ul className="error-list">
+              <li>The key is sent to this server, which passes it to zots for this one check. It does not stay in your browser.</li>
+              <li>
+                A full viewing key lets anyone who holds it read that wallet's whole history: every memo, every amount and its balance. It
+                cannot spend.
+              </li>
+              <li>Paste only a key whose owner deliberately published it, or allowed its use for checking.</li>
+              <li>
+                Never paste a seed phrase or a spending key. This field refuses anything that is not a viewing key before it sends anything, but
+                do not rely on that.
+              </li>
+            </ul>
+          </div>
           <label className="drop-label" htmlFor="issuer-viewing-key">
             Issuer's viewing key
           </label>
@@ -184,8 +201,8 @@ export function VerifyPanel({
           <p className="drop-hint" id="issuer-viewing-key-hint">
             The unified full viewing key the issuer published (it starts with <code>{UFVK_PREFIX[health?.network ?? "testnet"]}</code>). zots
             decrypts the memo with it instead of this server's wallet, so the check does not depend on the issuer's server. Take the key from a
-            place you trust to belong to the issuer: a Valid result shows that the wallet of this key stamped the file. The key can read the
-            issuer's transactions but cannot spend; this server uses it for this check only and does not store or log it.
+            place you trust to belong to the issuer: a Valid result shows that the wallet of this key stamped the file. This server uses the key
+            for this check only and does not store or log it.
           </p>
           {health?.simulatedViewingKey && (
             <button type="button" className="button button-small" onClick={() => { reset(); setViewingKey(health.simulatedViewingKey ?? ""); }}>

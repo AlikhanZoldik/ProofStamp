@@ -1,0 +1,26 @@
+# Tests and production build on every push and pull request.
+#
+# Needs no .env, seed, wallet, Zcash network or zots binary: the tests use
+# synthetic and captured fixtures and a fake zots, never the real CLI.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

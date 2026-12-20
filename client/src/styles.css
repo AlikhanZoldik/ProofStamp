@@ -1102,3 +1102,7 @@ a.button {
   outline: 3px solid var(--zec);
   outline-offset: 1px;
 }
+
+.panel-intro {
+  margin-bottom: 18px;
+}

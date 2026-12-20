@@ -27,6 +27,25 @@ describe("verdictFor", () => {
     expect(verdictFor("valid", false)).toBe(VERDICTS.valid);
     expect(verdictFor("modified", true)).toBe(VERDICTS.modified);
   });
+
+  it("marks every headline that comes from the fake zots as simulated", () => {
+    for (const status of ["not_found", "cannot_verify", "error"] as const) {
+      expect(verdictFor(status, true).word, status).toMatch(/\(simulated\)$/);
+      expect(verdictFor(status, false).word, status).not.toContain("simulated");
+    }
+    expect(verdictFor("cannot_verify", true, true).word).toBe("Key does not match (simulated)");
+    expect(verdictFor("cannot_verify", false, true).word).toBe("Key does not match");
+    expect(verdictFor("not_found", true).word).toBe("Not found (simulated)");
+  });
+
+  it("never says Valid for a non-valid status, simulated or not", () => {
+    for (const status of Object.keys(VERDICTS) as (keyof typeof VERDICTS)[]) {
+      if (status === "valid") continue;
+      for (const simulated of [true, false]) {
+        expect(verdictFor(status, simulated).word.toLowerCase(), status).not.toMatch(/\bvalid\b/);
+      }
+    }
+  });
 });
 
 describe("receiptFileName", () => {

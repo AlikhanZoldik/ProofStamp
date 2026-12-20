@@ -2,11 +2,17 @@
 
 **▶ Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=9K6IYLp0krA)
 
-**▶ Live demo:** [proofstamp-demo.onrender.com](https://proofstamp-demo.onrender.com/). It runs in demo mode: a fake zots answers, every result says *simulated*, and no transaction is sent. The free instance sleeps when idle, so the first load can take about a minute.
+**▶ Demo site (simulation only):** [proofstamp-demo.onrender.com](https://proofstamp-demo.onrender.com/). It does **not** write to or read from Zcash: a fake zots inside the server answers, no transaction is sent, nothing is checked on-chain, and every result says *simulated*. The free instance sleeps when idle, so the first load can take about a minute.
 
-**ProofStamp shows that a file existed, unchanged, by the time of a Zcash transaction, without the file leaving your device or its fingerprint appearing on-chain in the clear: the browser hashes the file, a shielded transaction carries the hash in its encrypted memo, the holder keeps a small receipt, and it is checked with the issuer's viewing key (any ProofStamp server, or the zots CLI) or on the issuer's own server.**
+ProofStamp timestamps a document on Zcash **testnet** without uploading it. Your browser computes the file's SHA-256 fingerprint; ProofStamp has the zots CLI put that fingerprint into the encrypted memo of a shielded Zcash transaction and gives you a small receipt. Later, the same file and receipt check as **Valid**, and any edited copy as **Modified**. A receipt is checked on the issuer's ProofStamp server, or by anyone holding the issuer's viewing key (with any ProofStamp server or the zots CLI).
 
-**Live proof on Zcash testnet**
+Built for **Zcash Build Weekend**, track **Records & Verification**, around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`) by AbdelStark. It calls the CLI rather than reimplementing any Zcash transaction code.
+
+## Judge quick start (five minutes)
+
+**1. What the demo site shows.** A simulation of the whole flow, marked *simulated* in the header (**Demo mode**), on every result and in receipt file names (`*.SIMULATED.zots`). It is useful for trying the interface; it proves nothing about Zcash. The real testnet runs are below.
+
+**2. A real testnet proof, and how to check it yourself.**
 
 | | |
 |---|---|
@@ -15,30 +21,41 @@
 | Network | testnet, after NU8, stamped with zots 0.2.0 on 2026-12-19 |
 | File and receipt | [`samples/proofstamp-test.txt`](samples/proofstamp-test.txt) and [`samples/proofstamp-test.txt.zots`](samples/proofstamp-test.txt.zots) |
 
-**Check it in one line, without our server or wallet** (with zots built from [our fork](#3-real-stamping-on-testnet); no seed, no wallet, no `.env`):
+With zots built from [our fork](#3-real-stamping-on-testnet) (no seed, no wallet, no `.env`):
 
 ```bash
 zots verify samples/proofstamp-test.txt.zots --file samples/proofstamp-test.txt --ufvk "$(cat samples/issuer-testnet.ufvk)"
-# → ✓ Hash matches original file … ✓ VALID TIMESTAMP (verified on-chain)
+# → ✓ Hash matches original file … Key: issuer viewing key (no seed) … ✓ VALID TIMESTAMP (verified on-chain)
 ```
 
-`samples/issuer-testnet.ufvk` is the unified full viewing key of the **testnet** wallet that made this stamp: see [Check it yourself](#check-it-yourself). That output is real and kept as a test fixture ([`realVerifyOutputUfvk.testnet.json`](server/src/services/__fixtures__/realVerifyOutputUfvk.testnet.json)). Without the key, only the issuer's machine can check (`zots verify samples/proofstamp-test.txt.zots` with the wallet's seed). Even without zots you can check two things: the explorer link above shows the transaction confirmed in block 4762440 (blockexplorer.one keeps only the last 14 days of testnet, so the link may stop working after early January 2027), and `sha256sum samples/proofstamp-test.txt` prints `b1d2d764…ff990587`, the `hash` in the receipt.
+[`samples/issuer-testnet.ufvk`](samples/issuer-testnet.ufvk) is the viewing key of the **testnet** wallet that made the stamp, published on purpose ([Check it yourself](#check-it-yourself)). The real output of `zots verify --ufvk` on this receipt (without `--file`) is kept as a test fixture, [`realVerifyOutputUfvk.testnet.json`](server/src/services/__fixtures__/realVerifyOutputUfvk.testnet.json); the `--file` line was seen in a live run and is not in the fixture. Without zots you can still check two things: the explorer link shows the transaction exists (blockexplorer.one keeps only the last 14 days of testnet, so the link may stop working in early January 2027), and `sha256sum samples/proofstamp-test.txt` prints `b1d2d764…ff990587`, the `hash` in the receipt.
 
-Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fingerprint into the **encrypted memo of a shielded Zcash transaction** and gives you a small `.zots` receipt. Later, anyone with the file and the receipt can check it. The file never leaves the device. Stamping sends only its 64-character fingerprint; checking sends the fingerprint and the receipt.
+**3. The main scenario: Valid, then Modified.** On the [demo site](https://proofstamp-demo.onrender.com/) (simulated), or locally ([Run the demo locally](#run-the-demo-locally)):
 
-Built for **Zcash Build Weekend**, track **Records & Verification**. ProofStamp is a web app around the [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI (`zots`) by AbdelStark. It calls the CLI rather than reimplementing any Zcash transaction code.
+1. **Stamp a document** → choose [`samples/proofstamp-test.txt`](samples/proofstamp-test.txt) → **Stamp (simulated)** → **Download** the receipt.
+2. **Check a receipt** → drop the same file and that receipt → **Valid (simulated)**.
+3. Same receipt with [`samples/proofstamp-test-edited.txt`](samples/proofstamp-test-edited.txt) → **Modified** (decided in the browser).
+
+The real version of step 2, on the issuer's testnet server, is the screenshot below. The real receipt in `samples/` does not read Valid on the demo site: the fake chain only knows its own stamps, so it reads *Not found (simulated)*.
+
+**4. Batch example.** Four certificates in [`samples/batch/`](samples/batch) were stamped in **one** real testnet transaction (txid [`7fb10f58…0fabca`](https://blockexplorer.one/zcash/testnet/tx/7fb10f58913a295b79e18dd21ad272e53a1a3a825b94225f335f8e436f0fabca), block 4765146 as recorded), each with its own receipt (`certificate-N.txt.proofstamp.json`); see [Status](#status). On the demo site, choose 2 to 64 files at once to try a simulated batch.
+
+**5. What it does not prove** (details in [Limitations](#limitations) and the [threat model](#threat-model)):
+
+- **Testnet only.** zots supports only testnet; ProofStamp refuses to start on mainnet outside demo mode.
+- **You trust the issuer's key or server.** A check needs the issuer's server or its viewing key; a Valid result shows that *that* wallet stamped the file. zots also trusts the lightwalletd server it asks.
+- **No exact time.** Block height and time are written by the stamping server and not verified by zots; they are shown as *recorded in proof*.
+- **Existence, not truth.** A receipt shows the file existed unchanged by the stamp, not that its content is true or who wrote it.
 
 ![The check page on Zcash testnet with zots 0.2.0: the sample file and its receipt read "Valid", with block height 4762440, the transaction ID and a QR code to share the check](docs/screenshot-real-valid.png)
 
 *A real check, not demo mode: `samples/proofstamp-test.txt` with its receipt, checked on-chain by zots 0.2.0 on the issuer's server (Zcash testnet, 2026-12-19). Block height and time are shown as recorded in the receipt.*
 
-**Try it in five minutes**, no wallet needed: [Quick start for judges](#quick-start-for-judges).
-
 ---
 
 ## Status
 
-What has actually been run, on Zcash **testnet**, on 2026-12-19:
+What has actually been run, on Zcash **testnet**, on 2026-12-19 and 2026-12-20:
 
 | What | Result |
 |---|---|
@@ -52,7 +69,7 @@ What has actually been run, on Zcash **testnet**, on 2026-12-19:
 | Batch stamp (Merkle tree), verified on testnet | 4 files in **one transaction**, through the ProofStamp server's batch API on 2026-12-20: txid [`7fb10f58…0fabca`](https://blockexplorer.one/zcash/testnet/tx/7fb10f58913a295b79e18dd21ad272e53a1a3a825b94225f335f8e436f0fabca), block 4765146 as recorded in the receipts. Each of the 4 receipts checks **Valid** on-chain, both with the server's wallet and with only the issuer's viewing key; another certificate's file with a receipt, or an edited file, gives **Modified**. Files and receipts: [`samples/batch/`](samples/batch) |
 | Not run | Mainnet (zots supports only testnet, see [Limitations](#limitations)) |
 
-These are two stamps from one wallet, checked by the same server that issued them. That is the model ProofStamp offers; see [the trade-off](#what-makes-it-different).
+These are three stamps (two single, one batch) from one wallet, checked by the server that issued them and with only that wallet's viewing key. That is the model ProofStamp offers; see [the trade-off](#what-makes-it-different).
 
 ## Check it yourself
 
@@ -72,9 +89,9 @@ The key in [`samples/issuer-testnet.ufvk`](samples/issuer-testnet.ufvk) belongs 
 
 The server passes the key to zots as a command-line argument (never logged or returned), so other users of that machine could see it in the process list while the check runs; that is fine for a published key, not for a private one.
 
-In demo mode, the same tab offers a made-up demo issuer key (*Valid (simulated)*); any other key reads *Key does not match*.
+In demo mode, the same tab offers a made-up demo issuer key (*Valid (simulated)*); any other key reads *Key does not match (simulated)*.
 
-## Quick start for judges
+## Run the demo locally
 
 You need **Node.js 22 or later** and Git. Demo mode needs no wallet, no zots binary and no seed: a fake zots inside the server answers instead, and every result says so.
 
@@ -110,9 +127,10 @@ To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on
 
 ## Contents
 
+- [Judge quick start](#judge-quick-start-five-minutes)
 - [Status](#status)
 - [Check it yourself](#check-it-yourself)
-- [Quick start for judges](#quick-start-for-judges)
+- [Run the demo locally](#run-the-demo-locally)
 - [Why](#why)
 - [What makes it different](#what-makes-it-different)
 - [Use case: certificates and diplomas](#use-case-certificates-and-diplomas)
@@ -302,7 +320,7 @@ PROOFSTAMP_SIMULATE=true npm start      # http://127.0.0.1:8787
 
 On Windows PowerShell: `$env:PROOFSTAMP_SIMULATE="true"; npm start`.
 
-The [Quick start for judges](#quick-start-for-judges) walks through it with the sample files.
+[Run the demo locally](#run-the-demo-locally) walks through it with the sample files.
 
 ![Demo mode: a diploma from a batch stamp, opened from a check link, reads "Valid (simulated)"; below it, a QR code to share the check](docs/screenshot-simulated-valid.png)
 
@@ -312,7 +330,7 @@ In demo mode a **fake zots inside the server** answers instead of the real binar
 
 ### 3. Real stamping on testnet
 
-1. **Build zots 0.2.0** from the [`nu8-upgrade` branch](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade) of our fork of AbdelStark's zOpenTimestamps. zots 0.1.1 does not work on today's network ([why](#known-limitations-zots-and-nu8)).
+1. **Build zots 0.2.0** from the [`nu8-upgrade` branch](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade) of our fork of AbdelStark's zOpenTimestamps. zots 0.1.1 does not work on today's network ([why](#known-limitations-zots-and-nu8)). The viewing-key check (`zots verify --ufvk`, `zots wallet ufvk`) also exists only in this branch, not upstream.
    - Prerequisites: [rustup](https://rustup.rs). The branch's `rust-toolchain.toml` pins Rust 1.100.1, which rustup installs on the first build; the crates need 1.91 or later. The `aws-lc-sys` dependency also needs a C compiler and CMake. NASM is not needed: `.cargo/config.toml` selects its prebuilt assembly.
    - **Windows** (how it was built and tested): install the Visual Studio 2022 Build Tools with the *Desktop development with C++* workload, which includes MSVC and CMake (`winget install Microsoft.VisualStudio.2022.BuildTools`, then add that workload). `.cargo/config.toml` already points at the Build Tools' CMake in its default folder (if yours is elsewhere, set `CMAKE` to its `cmake.exe`), so:
      ```powershell

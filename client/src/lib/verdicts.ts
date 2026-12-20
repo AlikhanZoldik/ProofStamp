@@ -27,6 +27,17 @@ export const VERDICTS: Record<VerifyStatus, { word: string; tone: Tone; next: st
  * so a demo result never reads like a real one.
  */
 export function verdictFor(status: VerifyStatus, simulated: boolean, independent = false): { word: string; tone: Tone; next: string } {
+  const base = verdictWithoutDemoMark(status, simulated, independent);
+  // In demo mode, every headline that comes from the fake zots says so. Valid has its own wording, and the other
+  // statuses (Modified, Not a receipt, Pending, Not checked on-chain) are decided by the real comparison and validation,
+  // not by the fake zots. The Verdict component adds a "Demo mode (simulated)" note to every result.
+  if (!simulated || !FROM_ZOTS.has(status)) return base;
+  return { ...base, word: `${base.word} (simulated)` };
+}
+
+const FROM_ZOTS: ReadonlySet<VerifyStatus> = new Set(["not_found", "cannot_verify", "error"]);
+
+function verdictWithoutDemoMark(status: VerifyStatus, simulated: boolean, independent: boolean): { word: string; tone: Tone; next: string } {
   if (independent && status === "cannot_verify") {
     return {
       word: "Key does not match",

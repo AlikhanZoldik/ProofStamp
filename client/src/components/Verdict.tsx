@@ -39,6 +39,11 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
         {v.word}
       </h3>
       <p className="verdict-message">{response.message}</p>
+      {simulated && (
+        <p className="note note-quiet">
+          Demo mode (simulated): this server runs a fake zots. No Zcash transaction was sent or checked.
+        </p>
+      )}
       <p className="verdict-next">{v.next}</p>
       {response.errors && (
         <ul className="error-list">
