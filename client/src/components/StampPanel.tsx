@@ -191,6 +191,15 @@ export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
             </ul>
           </div>
         )}
+        {hashed.state === "ready" && hashed.entries.some((e) => e.file.size === 0) && (
+          <p className="note note-warn" role="status">
+            {isBatch
+              ? `Empty file: ${hashed.entries.filter((e) => e.file.size === 0).map((e) => e.file.name).join(", ")}. `
+              : "This file is empty. "}
+            Every empty file has the same fingerprint, so its receipt would not show anything about a particular document. Check that you chose
+            the right file.
+          </p>
+        )}
       </Step>
 
       <Step n={2} state={step2} title={`Stamp it on Zcash ${network}`}>

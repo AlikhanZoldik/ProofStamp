@@ -1,6 +1,6 @@
 # ProofStamp
 
-**▶ Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=9K6IYLp0krA)
+**▶ Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=Y4GSvOAT2eU)
 
 **▶ Demo site (simulation only):** [proofstamp-demo.onrender.com](https://proofstamp-demo.onrender.com/). It does **not** write to or read from Zcash: a fake zots inside the server answers, no transaction is sent, nothing is checked on-chain, and every result says *simulated*. The free instance sleeps when idle, so the first load can take about a minute.
 
@@ -25,10 +25,10 @@ Built for **Zcash Build Weekend**, track **Records & Verification**, around the 
 | Network | testnet, after NU8, stamped with zots 0.2.0 on 2026-12-19 |
 | File and receipt | [`samples/proofstamp-test.txt`](samples/proofstamp-test.txt) and [`samples/proofstamp-test.txt.zots`](samples/proofstamp-test.txt.zots) |
 
-**Ready-made zots for Windows x86_64** (built from our fork, branch `nu8-upgrade`, commit `e7518a0`; needs the Microsoft Visual C++ Redistributable, `VCRUNTIME140.dll`). On Linux or macOS, [build it from the fork](#3-real-stamping-on-testnet). In Git Bash, from a clone of this repository:
+**Ready-made zots for Windows x86_64** (built from our fork, branch `nu8-upgrade`, commit `e7518a0`; needs the Microsoft Visual C++ Redistributable, `VCRUNTIME140.dll`). On Linux or macOS, [build it from the fork](#3-real-stamping-on-testnet). The exe is not code-signed, so Windows SmartScreen may warn on first run. Save it into your clone of this repository and run the commands below there, in **Git Bash** (`"$(cat …)"` is Bash syntax, not PowerShell):
 
 ```bash
-# 1. Download zots-0.2.0-nu8-windows-x86_64.exe from
+# 1. Download zots-0.2.0-nu8-windows-x86_64.exe into the clone folder from
 #    https://github.com/AlikhanZoldik/zopentimestamps/releases/tag/zots-0.2.0-nu8
 # 2. Check its SHA-256: this must print "OK"
 echo "49187ffb7da82be15f5662cc0f023564e005884a9dd854e1202f6f3e638696a1  zots-0.2.0-nu8-windows-x86_64.exe" | sha256sum -c

@@ -21,9 +21,18 @@ const BECH32_DATA = /^[ac-hj-np-z02-9]+$/;
 export const UFVK_MIN_LENGTH = 100;
 export const UFVK_MAX_LENGTH = 2000;
 
+/** 12 to 24 words of lowercase letters: the shape of a BIP-39 seed phrase. */
+const SEED_PHRASE = /^[a-z]+(\s+[a-z]+){11,23}$/;
+
 /** Why `value` is not a plausible UFVK for `network`, or null if it is. */
 export function viewingKeyProblem(value: unknown, network: ZcashNetwork): string | null {
   if (typeof value !== "string") return "The viewing key must be text.";
+  if (SEED_PHRASE.test(value.trim())) {
+    return "This looks like a seed phrase. Never paste a seed anywhere: it controls the wallet's funds. A viewing key is one long string that starts with " + UFVK_PREFIX[network] + ".";
+  }
+  if (/^secret-/.test(value.trim())) {
+    return "This looks like a spending key. Never paste a spending key anywhere: it controls the wallet's funds. A viewing key starts with " + UFVK_PREFIX[network] + ".";
+  }
   if (value.length < UFVK_MIN_LENGTH || value.length > UFVK_MAX_LENGTH) {
     return `A unified full viewing key is ${UFVK_MIN_LENGTH} to ${UFVK_MAX_LENGTH} characters long.`;
   }

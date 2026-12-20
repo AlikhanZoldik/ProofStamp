@@ -44,6 +44,17 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
           Demo mode (simulated): this server runs a fake zots. No Zcash transaction was sent or checked.
         </p>
       )}
+      {simulated && response.status === "not_found" && (
+        <p className="note">
+          This demo knows only the receipts it stamped itself, so a real testnet receipt (such as the one in the repository's{" "}
+          <code>samples/</code>) reads <em>Not found</em> here. To check a real receipt on Zcash testnet, use zots with the issuer's
+          viewing key:{" "}
+          <a href="https://github.com/AlikhanZoldik/ProofStamp#check-it-yourself" target="_blank" rel="noreferrer">
+            Check it yourself
+          </a>
+          .
+        </p>
+      )}
       <p className="verdict-next">{v.next}</p>
       {response.errors && (
         <ul className="error-list">

@@ -32,6 +32,18 @@ describe("viewingKeyProblem", () => {
     expect(viewingKeyProblem(value, "testnet")).not.toBeNull();
   });
 
+  it.each([
+    ["12 words", Array(11).fill("abandon").concat("about").join(" ")],
+    ["24 words", Array(23).fill("abandon").concat("art").join(" ")],
+    ["24 words over several lines", Array(23).fill("abandon").concat("art").join("\n")],
+  ])("warns that a %s seed phrase is not a viewing key", (_label, value) => {
+    expect(viewingKeyProblem(value, "testnet")).toMatch(/seed phrase/);
+  });
+
+  it("warns that a spending key is not a viewing key", () => {
+    expect(viewingKeyProblem("secret-extended-key-test1" + "q".repeat(200), "testnet")).toMatch(/spending key/);
+  });
+
   it("accepts the simulated demo key's format", () => {
     expect(viewingKeyProblem(simulatedViewingKey("testnet"), "testnet")).toBeNull();
     expect(viewingKeyProblem(simulatedViewingKey("mainnet"), "mainnet")).toBeNull();

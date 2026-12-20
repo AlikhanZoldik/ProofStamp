@@ -84,8 +84,8 @@ export function App() {
         <h1 className="headline">Timestamp a document on Zcash without revealing it.</h1>
         <p className="lede">
           Your browser computes the file's SHA&#8209;256 fingerprint. ProofStamp writes that fingerprint into an encrypted memo of a shielded
-          Zcash transaction and gives you a receipt. Anyone holding the file and the receipt can later check that the file has not changed
-          since. The file never leaves your device: stamping sends only the fingerprint, and checking sends the fingerprint with the receipt.
+          Zcash transaction and gives you a receipt. Later, the file and its receipt check as Valid on the issuer's ProofStamp server or
+          with the issuer's viewing key, and anyone can see that an edited copy no longer matches. The file never leaves your device: stamping sends only the fingerprint, and checking sends the fingerprint with the receipt.
         </p>
         {network === "mainnet" && !simulated && (
           <p className="note note-warn">This server stamps on Zcash mainnet. Every stamp spends real ZEC from the server's wallet.</p>
