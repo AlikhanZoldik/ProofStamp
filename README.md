@@ -1,6 +1,25 @@
 # ProofStamp
 
-**Timestamp a document on Zcash without revealing it, then let anyone holding the file check that it is unchanged.**
+**ProofStamp shows that a file existed, unchanged, by the time of a Zcash transaction, without the file leaving your device or its fingerprint appearing on-chain in the clear: the browser hashes the file, a shielded transaction carries the hash in its encrypted memo, the holder keeps a small receipt, and the issuer's server confirms it on request.**
+
+**Live proof on Zcash testnet**
+
+| | |
+|---|---|
+| Transaction | [`26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516`](https://blockexplorer.one/zcash/testnet/tx/26b5dc2ec788d1c1173ea15107bb0ac9cf9f647814a8a8854dd6e76cabc23516) (block explorer) |
+| Block | 4762440, as recorded in the receipt; the explorer showed the transaction in that block on 2026-12-19 |
+| Network | testnet, after NU8, stamped with zots 0.2.0 on 2026-12-19 |
+| File and receipt | [`samples/proofstamp-test.txt`](samples/proofstamp-test.txt) and [`samples/proofstamp-test.txt.zots`](samples/proofstamp-test.txt.zots) |
+
+**Check it in one line.** This runs only on the issuer's machine, where zots has the stamping wallet's seed; a judge cannot run it on a clean machine:
+
+```bash
+zots verify samples/proofstamp-test.txt.zots     # → ✓ VALID TIMESTAMP (verified on-chain)
+```
+
+That output is real and kept as a test fixture ([`realVerifyOutput.testnet.json`](server/src/services/__fixtures__/realVerifyOutput.testnet.json)). Only the stamping wallet can decrypt the memo, so on another machine zots answers *"Could not decrypt transaction outputs"*. What you can check yourself, with no wallet: the explorer link above shows the transaction confirmed in block 4762440 (blockexplorer.one keeps only the last 14 days of testnet, so the link may stop working after early January 2027), and `sha256sum samples/proofstamp-test.txt` prints `b1d2d764…ff990587`, the `hash` in the receipt.
+
+**Demo video:** VIDEO_LINK
 
 Your browser computes the file's SHA-256 fingerprint. ProofStamp writes that fingerprint into the **encrypted memo of a shielded Zcash transaction** and gives you a small `.zots` receipt. Later, anyone with the file and the receipt can check it. The file never leaves the device. Stamping sends only its 64-character fingerprint; checking sends the fingerprint and the receipt.
 
@@ -28,7 +47,7 @@ What has actually been run, on Zcash **testnet**, on 2026-12-19:
 | zots version | 0.2.0, our NU8 port of zOpenTimestamps: [AlikhanZoldik/zopentimestamps, branch `nu8-upgrade`](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade). zots 0.1.1 does not work on today's network; see [Known limitations](#known-limitations-zots-and-nu8) |
 | Not run | Mainnet, and a real batch stamp (batch stamping is tested against a fake zots and in demo mode only) |
 
-These are two stamps from one wallet, checked by the same server that issued them. That is the model ProofStamp offers; see [the trade-off](#how-proofstamp-differs).
+These are two stamps from one wallet, checked by the same server that issued them. That is the model ProofStamp offers; see [the trade-off](#what-makes-it-different).
 
 ## Quick start for judges
 
@@ -45,7 +64,7 @@ PROOFSTAMP_SIMULATE=true npm start        # Windows PowerShell: $env:PROOFSTAMP_
 Open http://127.0.0.1:8787 (the header shows a **Demo mode** badge), then:
 
 1. **Stamp a document** → choose `samples/proofstamp-test.txt` → **Stamp (simulated)** → after a few seconds, **Download proofstamp-test.txt.SIMULATED.zots**.
-2. **Check a receipt** → the same file and the receipt you downloaded → **Check the receipt** → **Valid (simulated)**.
+2. **Check a receipt** → drag the same file and the receipt you downloaded onto the two drop areas (or click them to choose) → **Check the receipt** → **Valid (simulated)**.
 3. Same receipt, but choose `samples/proofstamp-test-edited.txt` (one character differs) → **Modified**. This comparison happens in the browser.
 4. Optional: after a *Valid* result, **Open check page** (or scan its QR code) and choose the file again; the receipt is filled in from the link.
 
@@ -57,7 +76,7 @@ What the files in [`samples/`](samples) are:
 | `proofstamp-test.txt.zots` | Its real receipt (txid `26b5dc2e…c23516`, testnet) |
 | `proofstamp-test-edited.txt` | The same file with its date changed: always *Modified* against that receipt |
 
-The real receipt reads *Valid* only on the issuer's server, the one whose wallet stamped it (screenshot at the top). On your own server it cannot: in demo mode it reads *Not found (simulated)*, because the fake chain knows only its own stamps; with your own zots wallet it reads *Cannot check*, because only the stamping wallet can decrypt the memo; with on-chain checking off it reads *Not checked on-chain*. The edited copy reads *Modified* everywhere.
+The real receipt reads *Valid* only on the issuer's server, the one whose wallet stamped it (screenshot at the top). On your own server it cannot: in demo mode it reads *Not found (simulated)*, because the fake chain knows only its own stamps; with your own zots wallet it reads *Wrong issuer*, because only the stamping wallet can decrypt the memo; with on-chain checking off it reads *Not checked on-chain*. The edited copy reads *Modified* everywhere.
 
 To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on-testnet).
 
@@ -66,12 +85,13 @@ To stamp for real on testnet, see [Real stamping on testnet](#3-real-stamping-on
 - [Status](#status)
 - [Quick start for judges](#quick-start-for-judges)
 - [Why](#why)
-- [How ProofStamp differs](#how-proofstamp-differs)
+- [What makes it different](#what-makes-it-different)
 - [Use case: certificates and diplomas](#use-case-certificates-and-diplomas)
 - [How it works](#how-it-works)
 - [Run it](#run-it)
 - [Privacy](#privacy)
 - [Threat model](#threat-model)
+- [Limitations](#limitations)
 - [Known limitations: zots and NU8](#known-limitations-zots-and-nu8)
 - [Configuration](#configuration)
 - [API](#api)
@@ -89,7 +109,14 @@ Diplomas, contracts, research data and audit logs often need an answer to *"did 
 
 ProofStamp keeps the document on the user's device and puts only the fingerprint on-chain, inside an encrypted shielded memo. The memo's contents, the sender and the amount are not readable on-chain. That a transaction happened, when, and its fee, still are.
 
-## How ProofStamp differs
+## What makes it different
+
+- **Many documents, one transaction.** Choose up to 64 files and they share one stamp and one fee: the server builds a Merkle tree over their fingerprints (RFC 6962 domain separation) and stamps only the root. Each file gets its own receipt, which reveals only sibling hashes, never the other files or their names. A university can stamp a whole graduating class at once. Tested against a fake zots and in demo mode; not yet run against the real wallet. [Details](#batch-stamping-many-files-one-transaction).
+- **Receipts that open from a link or a QR code.** Every receipt comes with a check link and a QR code. The person checking opens it, chooses the document, and reads the result: no account, nothing to install. The receipt travels in the URL fragment, which browsers never send to the server. [Details](#check-links-and-qr-codes).
+- **A real stamp on today's network.** zots 0.1.1 does not work since NU8. We ported it, stamped on testnet with the CLI and through the web UI, and checked both on-chain ([Status](#status)). The parser that reads zots output is tested against that real output.
+- **An open zots fork anyone can build.** The NU8 port is public at [AlikhanZoldik/zopentimestamps, branch `nu8-upgrade`](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade), under the original MIT licence and authorship, with [build steps](#3-real-stamping-on-testnet) for Windows, Linux and macOS.
+- **The fingerprint does not reveal the document, and is not public.** Only a SHA-256 hash leaves the browser, and on-chain it sits in an encrypted shielded memo rather than a transparent `OP_RETURN`. (A short or predictable document can still be guessed by someone holding its receipt; see [Limitations](#limitations).)
+- **Built on open source, in the spirit of OpenTimestamps.** ProofStamp wraps AbdelStark's open-source [zOpenTimestamps](https://github.com/AbdelStark/zopentimestamps) CLI, which takes its idea from OpenTimestamps. Its `.zots` receipt is its own JSON format: it is not compatible with OpenTimestamps `.ots` files or calendars.
 
 Compared with the usual ways to timestamp a document:
 
@@ -125,6 +152,21 @@ The app has a **Certificates** tab that walks through this scenario.
 What this does not tell you: whether the certificate's content is true, whether the issuer is who it claims to be (that trust comes from where you found its ProofStamp address), or whether the certificate was later revoked. See the [threat model](#threat-model).
 
 ## How it works
+
+```mermaid
+flowchart LR
+    F["Your file<br/>(stays on your device)"] -->|"SHA-256 in the browser"| H["64-hex fingerprint"]
+    H -->|"POST /api/stamp"| S["Issuer's ProofStamp server"]
+    S -->|"zots stamp"| T["Shielded Zcash transaction<br/>encrypted memo = fingerprint"]
+    T --> R[".zots receipt<br/>+ check link / QR"]
+    R --> B{"Browser compares<br/>file and receipt fingerprints"}
+    F --> B
+    B -->|"differ"| M["Modified<br/>(no server call)"]
+    B -->|"match"| V["Issuer's ProofStamp server:<br/>zots verify decrypts the memo"]
+    V --> OK["Valid / Not found / Wrong issuer / Error"]
+```
+
+Step by step:
 
 ```mermaid
 sequenceDiagram
@@ -315,6 +357,19 @@ On-chain checking is **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`);
 
 Out of scope for this prototype: authentication of issuers, a compromised server host, denial of service beyond simple rate limits, and the security of zots itself, which its authors describe as experimental and unaudited.
 
+## Limitations
+
+In short; the details follow in the next section and in the [threat model](#threat-model).
+
+- **Only the issuer's server can check a receipt.** The memo is decrypted with the stamping wallet's key, so a check is "verify with the issuer's service", not trustless third-party verification. Without the issuer, anyone can still see on a block explorer that the transaction exists, but not what its memo holds. Independent checks would need the issuer to publish a viewing key, which zots cannot export yet.
+- **Block height and time are recorded, not proven.** zots writes the height after the chain tip advances and the stamping server's wall-clock time; `zots verify` checks neither. The UI labels them *"recorded in proof (not verified by zots)"*.
+- **A fingerprint hides the document, not a guess at it.** Anyone holding a receipt can hash a candidate file and compare. For short or predictable documents (a form with a few fields), share receipts only with people who should check them.
+- **Not OpenTimestamps-compatible.** `.zots` is zOpenTimestamps's own format; OpenTimestamps tools cannot read it.
+- **Partly tested.** Two real testnet stamps from one wallet. Batch stamping has run only against a fake zots and in demo mode. Mainnet is implemented behind an opt-in but has never been run.
+- **zots is experimental and unaudited**, by its authors' own description, and our NU8 port has not been reviewed upstream.
+- **Prototype server.** Stamping has no login (anyone who can reach the server spends its wallet, up to a daily cap); jobs and rate limits live in memory and are lost on restart; one stamp runs at a time and takes about five minutes.
+- **Real stamping takes setup.** It needs zots built from Rust source and a testnet wallet with shielded funds. Without them, demo mode runs everything except the chain, and says so on every result.
+
 ## Known limitations: zots and NU8
 
 - **NU8.** zots 0.1.1 predates the NU8 network upgrade. Its verify path parses fetched transactions with a hardcoded `BranchId::Nu6` (`zots-zcash/src/wallet.rs`), and it depends on `zcash_primitives` 0.26.1 (a pinned librustzcash git revision), which predates NU8. On testnet, where NU8 is active, its wallet did not see faucet payments at all. **Use zots 0.2.0** from [AlikhanZoldik/zopentimestamps, branch `nu8-upgrade`](https://github.com/AlikhanZoldik/zopentimestamps/tree/nu8-upgrade), a fork of AbdelStark's zOpenTimestamps that keeps its MIT licence and authorship. The branch moves to the latest librustzcash crates (`zcash_primitives` 0.32.1, `zcash_protocol` 0.12.1, `zcash_client_backend` 0.26.0). It picks the branch ID from the block height and handles the new Ironwood pool: change goes there, and its outputs are checked when verifying.
@@ -322,7 +377,7 @@ Out of scope for this prototype: authentication of issuers, a compromised server
   - ProofStamp is written to work with either version. It passes the same arguments to every zots version (`stamp --hash --hash-algorithm --output`, `verify <proof>`). It reads only the proof file and a few exact output lines.
   - `/api/health` and the UI show the `zots --version` in use.
   - If a newer zots changes its wording, the affected results become `error`, never `valid`, until the parser is updated.
-- **On-chain checking is gated.** The output parser was written from the zots source, then confirmed against real `zots verify` output of zots 0.2.0 on testnet (`server/src/services/__fixtures__/realVerifyOutput.testnet.json`, test `verifyOutput.real.test.ts`): *Valid* for the issuer's own receipt, *Not found* for an unknown txid, *Cannot check* for another wallet, and `error` for a hash that is not in the memo. The gate is still off by default; zots 0.1.1 output on an NU8 network is not covered.
+- **On-chain checking is gated.** The output parser was written from the zots source, then confirmed against real `zots verify` output of zots 0.2.0 on testnet (`server/src/services/__fixtures__/realVerifyOutput.testnet.json`, test `verifyOutput.real.test.ts`): *Valid* for the issuer's own receipt, *Not found* for an unknown txid, *Wrong issuer* (`cannot_verify`) for another wallet, and `error` for a hash that is not in the memo. The gate is still off by default; zots 0.1.1 output on an NU8 network is not covered.
 - **Not-found has two shapes.** For an unknown txid, lightwalletd answers with gRPC `NotFound`. zots then prints `Error: Failed to fetch transaction: … NotFound` and exits with code 1, rather than printing its own *VERIFICATION FAILED* line. ProofStamp recognizes exactly that shape as *Not found*.
 - **The wallet check sees only the total balance.** `zots wallet balance` prints the sum over all pools, including transparent and unconfirmed funds; zots has no command that prints the spendable shielded part. The server enables stamping when the synced total reaches the 20000 zatoshis zots requires. A wallet whose funds are still transparent passes the check, and the stamp then fails before anything is sent. The server recognizes zots's "funds are in the transparent pool" error and the UI explains it (*"The issuer wallet's funds are not shielded"*, with what the operator can do). That error line is matched from the zots source and tested on synthetic output: the test wallet never held transparent funds. A total below 20000 does reliably mean there is not enough to stamp. `/api/health` reports only a state code (`ready`, `low_balance`, …), never the amount. The balance parser was written from the zots source and is unit-tested on synthetic output; with the real zots 0.2.0 and the funded testnet wallet it reported `ready`.
 - **Two real testnet stamps so far**, both on 2026-12-19 with zots 0.2.0 and the same wallet (see [Status](#status)):
