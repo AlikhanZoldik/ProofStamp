@@ -17,7 +17,7 @@ export const VERDICTS: Record<VerifyStatus, { word: string; tone: Tone; next: st
     tone: "unclear",
     next: "The file matches the receipt, but the transaction was not checked on-chain. Do not treat this as Valid.",
   },
-  pending: { word: "Pending", tone: "unclear", next: "This receipt was never confirmed, so there is nothing to check." },
+  pending: { word: "Pending", tone: "unclear", next: "The stamp is not confirmed in a block, so it does not prove a date. Do not treat this as Valid." },
   invalid_proof: { word: "Not a receipt", tone: "modified", next: "Choose the .zots file that was saved when the document was stamped." },
   error: { word: "Error", tone: "unclear", next: "The check gave no clear answer, so the receipt is not confirmed. Try again in a minute." },
 };

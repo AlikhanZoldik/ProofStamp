@@ -13,6 +13,9 @@
  * user can be told honestly that a transaction was probably sent but no
  * receipt exists. Only the validated 64-hex txid is taken from stdout; the rest
  * of the output is never returned or logged.
+ *
+ * zots writes the chain tip and this server's clock into the proof, not the
+ * transaction's own block; receiptBlock.ts corrects both afterwards.
  */
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";

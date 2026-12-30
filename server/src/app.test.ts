@@ -9,6 +9,8 @@ import { createApp } from "./app.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { SerialQueue } from "./jobs/serialQueue.js";
 import { StampJobs } from "./jobs/stampJobs.js";
+import type { BlockLookup } from "./services/blockLookup.js";
+import type { ReceiptBlockSetter } from "./services/receiptBlock.js";
 import type { StampResult, Stamper } from "./services/stamp.js";
 import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
 import { createStamper } from "./services/stamp.js";
@@ -34,6 +36,8 @@ interface Setup {
   env?: Record<string, string>;
   stamper?: Stamper;
   verifier?: Verifier;
+  lookupBlock?: BlockLookup;
+  setBlock?: ReceiptBlockSetter;
   binFound?: boolean;
   config?: AppConfig;
   zotsVersion?: () => string | null;
@@ -46,6 +50,8 @@ async function start({
   env = {},
   stamper,
   verifier,
+  lookupBlock = async () => ({ state: "mined", height: attestation.block_height, time: attestation.block_time }),
+  setBlock,
   binFound = true,
   config: given,
   zotsVersion,
@@ -58,8 +64,9 @@ async function start({
   const verify = verifier ?? vi.fn<Verifier>(async () => "valid");
   const app = createApp({
     config,
-    stampJobs: new StampJobs(stamp, queue),
+    stampJobs: new StampJobs(stamp, queue, undefined, setBlock),
     verifier: verify,
+    lookupBlock,
     binaryExists: () => binFound,
     zotsVersion,
     wallet,
@@ -122,6 +129,22 @@ describe("POST /api/stamp", () => {
       if (job.status !== "succeeded") await new Promise((r) => setTimeout(r, 10));
     }
     expect(job).toEqual({ jobId, status: "succeeded", proof: confirmedProof });
+  });
+
+  it("checks receipts while a new stamp still waits for its block, then returns the corrected receipt", async () => {
+    let mined!: () => void;
+    const corrected = { ...confirmedProof, attestations: [{ ...attestation, block_height: 3_000_001 }] };
+    const setBlock: ReceiptBlockSetter = () => new Promise((resolve) => (mined = () => resolve({ proof: corrected as never, blockVerified: true })));
+    const queue = new SerialQueue();
+    const { base, post } = await start({ queue, setBlock });
+    const { jobId } = (await (await post("/api/stamp", { hash: HASH })).json()) as { jobId: string };
+    await vi.waitFor(() => expect(mined).toBeDefined());
+    expect(await queue.run(async () => "free")).toBe("free");
+    expect(await (await fetch(`${base}/api/stamp/${jobId}`)).json()).toEqual({ jobId, status: "running" });
+    mined();
+    await vi.waitFor(async () =>
+      expect(await (await fetch(`${base}/api/stamp/${jobId}`)).json()).toEqual({ jobId, status: "succeeded", proof: corrected, blockVerified: true }),
+    );
   });
 
   it("does not expose a proof while the job is running", async () => {
@@ -372,8 +395,52 @@ describe("POST /api/verify", () => {
       status: "valid",
       message: expect.any(String),
       recorded: { network: "testnet", txid: attestation.txid, block_height: 3_000_000, block_time: 1_766_000_000 },
+      chain: { block_height: 3_000_000, block_time: 1_766_000_000, receiptAgrees: true },
     });
     expect(verify).toHaveBeenCalledOnce();
+  });
+
+  describe("block height and time", () => {
+    const LIVE = { PROOFSTAMP_ENABLE_LIVE_VERIFY: "true" };
+    const check = async (lookupBlock: BlockLookup, proof: unknown = confirmedProof) => {
+      const { post } = await start({ env: LIVE, lookupBlock });
+      return (await post("/api/verify", { proof, fileHash: HASH })).json();
+    };
+
+    it("gives the chain's block and flags a receipt that was backdated", async () => {
+      const lookup = vi.fn<BlockLookup>(async () => ({ state: "mined", height: 3_000_000, time: 1_766_000_000 }));
+      const backdated = { ...confirmedProof, attestations: [{ ...attestation, block_height: 2_000_000, block_time: 1_600_000_000 }] };
+      expect(await check(lookup, backdated)).toMatchObject({
+        status: "valid",
+        recorded: { block_height: 2_000_000, block_time: 1_600_000_000 },
+        chain: { block_height: 3_000_000, block_time: 1_766_000_000, receiptAgrees: false },
+      });
+      expect(lookup).toHaveBeenCalledWith(attestation.txid);
+    });
+
+    it("does not call a stamp valid while its transaction is not in a block", async () => {
+      const body = await check(async () => ({ state: "not_mined" }));
+      expect(body.status).toBe("pending");
+      expect(body.recorded).toBeUndefined();
+      expect(body.chain).toBeUndefined();
+    });
+
+    it.each<[string, BlockLookup]>([
+      ["gives no answer", async () => ({ state: "unknown" })],
+      ["throws", async () => Promise.reject(new Error("host name"))],
+    ])("sends no chain block when the lookup %s", async (_label, lookup) => {
+      const body = await check(lookup);
+      expect(body.status).toBe("valid");
+      expect(body.chain).toBeUndefined();
+      expect(JSON.stringify(body)).not.toContain("host name");
+    });
+
+    it("does not look up a block unless zots says valid", async () => {
+      const lookupBlock = vi.fn<BlockLookup>();
+      const { post } = await start({ env: LIVE, lookupBlock, verifier: async () => "cannot_verify" });
+      await post("/api/verify", { proof: confirmedProof, fileHash: HASH });
+      expect(lookupBlock).not.toHaveBeenCalled();
+    });
   });
 
   it.each(["not_found", "cannot_verify", "error"] as const)("with the gate on, passes through %s", async (outcome) => {
@@ -449,7 +516,7 @@ describe("simulation mode, end to end through the fake zots", () => {
     const base = loadConfig({ PROOFSTAMP_SIMULATE: "true" });
     const config = { ...base, zotsBin: SIMULATED_BIN };
     const run = createSimulatedZots({ network: "testnet", stampDelayMs: 5, verifyDelayMs: 1 });
-    return start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run) });
+    return start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run), lookupBlock: run.lookupBlock });
   }
 
   async function stampAndWait(base: string, post: (p: string, b: unknown) => Promise<Response>, hash: string) {
@@ -483,7 +550,7 @@ describe("simulation mode, end to end through the fake zots", () => {
 
     const res = await post("/api/verify", { proof: job.proof, fileHash: HASH });
     const body = await res.json();
-    expect(body).toMatchObject({ status: "valid", simulated: true });
+    expect(body).toMatchObject({ status: "valid", simulated: true, chain: { receiptAgrees: true } });
     expect(body.message).toContain("SIMULATED");
   });
 
@@ -515,6 +582,7 @@ describe("batch stamping (Merkle tree, one transaction)", () => {
       binFound: false,
       stamper: (hash) => (stamped.push(hash), stamper(hash)),
       verifier: createVerifier(config, run),
+      lookupBlock: run.lookupBlock,
     }).then((s) => ({ ...s, stamped }));
   }
 
@@ -676,7 +744,7 @@ describe("independent check with the issuer's viewing key", () => {
     const base = loadConfig({ PROOFSTAMP_SIMULATE: "true" });
     const config = { ...base, zotsBin: SIMULATED_BIN };
     const run = createSimulatedZots({ network: "testnet", stampDelayMs: 5, verifyDelayMs: 1 });
-    const app = await start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run) });
+    const app = await start({ config: base, binFound: false, stamper: createStamper(config, run), verifier: createVerifier(config, run), lookupBlock: run.lookupBlock });
     const health = await (await fetch(`${app.base}/api/health`)).json();
     expect(health).toMatchObject({ independentCheckReady: true, simulatedViewingKey: simulatedViewingKey("testnet") });
 

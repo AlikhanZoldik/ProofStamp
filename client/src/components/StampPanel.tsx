@@ -13,8 +13,8 @@ import { TxLink } from "./TxLink";
 import { useHashedFiles } from "./useHashedFiles";
 
 const POLL_MS = 3_000;
-/** Keep above the server's stamp timeout (AppConfig.stampTimeoutMs, 15 minutes), with a margin. */
-const GIVE_UP_MS = 17 * 60_000;
+/** Above the server's stamp timeout (15 minutes) plus its wait for the block (under 7 minutes at worst). */
+const GIVE_UP_MS = 23 * 60_000;
 
 /** One downloadable receipt: a plain zots proof, or a batch receipt. */
 export interface IssuedReceipt {
@@ -27,7 +27,7 @@ type Run =
   | { phase: "idle" }
   | { phase: "starting" }
   | { phase: "waiting"; jobId: string; startedAt: number; status: StampJobResponse["status"]; resumed: boolean }
-  | { phase: "done"; proof: ZotsProof; receipts: IssuedReceipt[] }
+  | { phase: "done"; proof: ZotsProof; blockVerified: boolean; receipts: IssuedReceipt[] }
   | { phase: "incomplete"; txid: string; message: string }
   | { phase: "failed"; message: string; code?: StampErrorCode };
 
@@ -79,7 +79,7 @@ export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
       if (Date.now() - startedAt > GIVE_UP_MS) {
         setRun({
           phase: "failed",
-          message: "This page stopped waiting after 17 minutes. The stamp may still finish or may have sent a transaction: check with the server operator before stamping again.",
+          message: "This page stopped waiting after 23 minutes. The stamp may still finish or may have sent a transaction: check with the server operator before stamping again.",
         });
         return;
       }
@@ -92,7 +92,7 @@ export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
             ? job.receipts.map((receipt, i) => ({ fileName: names[i] ?? `file-${i + 1}`, receipt, batch: true }))
             : [{ fileName: names[0] ?? "document", receipt: job.proof, batch: false }];
           setLinkFor(0);
-          return setRun({ phase: "done", proof: job.proof, receipts });
+          return setRun({ phase: "done", proof: job.proof, blockVerified: job.blockVerified === true, receipts });
         }
         if (job.status === "incomplete" && job.txid) {
           return setRun({ phase: "incomplete", txid: job.txid, message: job.error ?? "zots stopped after sending the transaction." });
@@ -284,7 +284,7 @@ export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
             <dl className="facts">
               <dt>Block height</dt>
               <dd className="tabular">{attestation.block_height}</dd>
-              <dt>Time</dt>
+              <dt>{run.blockVerified ? "Block time" : "Time (not verified)"}</dt>
               <dd>{formatUnixUtc(attestation.block_time)}</dd>
               <dt>Transaction</dt>
               <dd>
@@ -292,8 +292,11 @@ export function StampPanel({ health, onWalletChanged }: StampPanelProps) {
               </dd>
             </dl>
             <p className="note note-quiet">
-              Height and time are written into the receipt by zots once the chain tip has moved past the height it started at. The time is the
-              stamping server's clock, not the block's own timestamp, and neither value is checked later.
+              {simulated
+                ? "Height and time come from the simulated chain, not from Zcash."
+                : run.blockVerified
+                  ? "Height and time are those of the block that holds the transaction, read from the Zcash chain. Every check reads them again."
+                  : "The transaction's block could not be looked up yet, so the height and time are the chain tip and the server's clock that zots wrote. A later check reads the real block from the chain."}
             </p>
             {run.receipts.length === 1 ? (
               <>

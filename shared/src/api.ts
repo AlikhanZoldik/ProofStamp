@@ -1,4 +1,5 @@
 /** API shapes shared by the server and the browser client. */
+import type { BlockFacts } from "./blockCheck.js";
 import type { ZcashNetwork } from "./network.js";
 import type { Attestation, ZotsProof } from "./proof.js";
 import type { BatchReceipt } from "./receipt.js";
@@ -18,6 +19,11 @@ export interface StampJobResponse {
   jobId: string;
   status: StampJobStatus;
   proof?: ZotsProof;
+  /**
+   * For `succeeded`: true when the height and time in the receipt were read from the
+   * transaction's block, false when that lookup failed and they are what zots wrote.
+   */
+  blockVerified?: boolean;
   /** Human-readable explanation for `failed` and `incomplete`. Never contains CLI output. */
   error?: string;
   /** Machine-readable reason for `failed` and `incomplete`. */
@@ -64,8 +70,16 @@ export type VerifyStatus =
 export interface VerifyResponse {
   status: VerifyStatus;
   message: string;
-  /** Present only for `valid`. All values are recorded in the proof, not verified by zots. */
+  /** Present only for `valid`: what the receipt says. Not verified; see `chain` for the real block. */
   recorded?: Pick<Attestation, "network" | "txid" | "block_height" | "block_time">;
+  /**
+   * Present only for `valid`, when the block lookup succeeded: the block the transaction is
+   * really in and that block's own timestamp, from lightwalletd.
+   */
+  chain?: BlockFacts & {
+    /** False when the receipt records another block, or a time more than two hours away. */
+    receiptAgrees: boolean;
+  };
   errors?: string[];
   /** Present and true when the receipt is one file of a batch stamp (checked through its Merkle path). */
   batch?: true;

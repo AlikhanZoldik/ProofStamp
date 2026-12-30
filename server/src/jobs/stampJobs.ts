@@ -7,7 +7,8 @@ import type { StampErrorCode, StampJobResponse, StampJobStatus } from "../../../
 import type { PathStep } from "../../../shared/src/merkle.js";
 import type { ZotsProof } from "../../../shared/src/proof.js";
 import { logError, logEvent } from "../log.js";
-import type { Stamper } from "../services/stamp.js";
+import type { ReceiptBlockSetter } from "../services/receiptBlock.js";
+import type { Stamper, StampResult } from "../services/stamp.js";
 import type { SerialQueue } from "./serialQueue.js";
 
 interface StampJob {
@@ -16,6 +17,7 @@ interface StampJob {
   status: StampJobStatus;
   createdAt: number;
   proof?: ZotsProof;
+  blockVerified?: boolean;
   error?: string;
   errorCode?: StampErrorCode;
   txid?: string;
@@ -50,6 +52,8 @@ export class StampJobs {
     private readonly stamper: Stamper,
     private readonly queue: SerialQueue,
     private readonly limits: StampJobLimits = { maxActive: 3, maxStored: 200 },
+    /** Corrects the block in a new receipt. Runs outside the queue, so it never holds up other stamps or checks. */
+    private readonly setBlock?: ReceiptBlockSetter,
   ) {}
 
   /** Why a stamp for `hash` cannot start right now, or null if it can. Creates nothing. */
@@ -68,7 +72,7 @@ export class StampJobs {
     this.evictFinished();
     const job: StampJob = { id: randomUUID(), hash, status: "pending", createdAt: Date.now(), ...(batch ? { batch } : {}) };
     this.jobs.set(job.id, job);
-    void this.queue.run(() => this.execute(job));
+    void this.execute(job);
     return { kind: "created", job: toResponse(job) };
   }
 
@@ -78,13 +82,22 @@ export class StampJobs {
   }
 
   private async execute(job: StampJob): Promise<void> {
-    job.status = "running";
-    const started = Date.now();
+    let started = Date.now();
     try {
-      const result = await this.stamper(job.hash);
+      const result = await this.queue.run<StampResult>(() => {
+        job.status = "running";
+        started = Date.now();
+        return this.stamper(job.hash);
+      });
       if (result.ok) {
-        job.status = "succeeded";
         job.proof = result.proof;
+        if (this.setBlock) {
+          // A failure here must not lose the receipt zots already wrote.
+          const settled = await this.setBlock(result.proof).catch(() => ({ proof: result.proof, blockVerified: false }));
+          job.proof = settled.proof;
+          job.blockVerified = settled.blockVerified;
+        }
+        job.status = "succeeded";
       } else {
         job.status = result.txid ? "incomplete" : "failed";
         job.error = result.error;
@@ -120,7 +133,10 @@ export class StampJobs {
 
 function toResponse(job: StampJob): StampJobResponse {
   const response: StampJobResponse = { jobId: job.id, status: job.status };
-  if (job.status === "succeeded" && job.proof) response.proof = job.proof;
+  if (job.status === "succeeded" && job.proof) {
+    response.proof = job.proof;
+    if (job.blockVerified !== undefined) response.blockVerified = job.blockVerified;
+  }
   if (job.batch) {
     response.batchSize = job.batch.leaves.length;
     const proof = job.status === "succeeded" ? job.proof : undefined;

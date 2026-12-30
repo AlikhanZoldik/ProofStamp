@@ -3,6 +3,8 @@ import { createApp } from "./app.js";
 import { binaryExists, ConfigError, loadConfig, type AppConfig } from "./config.js";
 import { SerialQueue } from "./jobs/serialQueue.js";
 import { StampJobs } from "./jobs/stampJobs.js";
+import { createBlockLookup } from "./services/blockLookup.js";
+import { createReceiptBlockSetter } from "./services/receiptBlock.js";
 import { createStamper } from "./services/stamp.js";
 import { createVerifier } from "./services/verify.js";
 import { createSimulatedZots, SIMULATED_BIN } from "./services/simulatedZots.js";
@@ -25,7 +27,9 @@ try {
 }
 
 // In simulation mode the fake zots replaces the binary; nothing is ever spawned.
-const run = config.simulate ? createSimulatedZots({ network: config.network, stampDelayMs: SIMULATED_STAMP_DELAY_MS }) : runZots;
+const simulator = config.simulate ? createSimulatedZots({ network: config.network, stampDelayMs: SIMULATED_STAMP_DELAY_MS }) : null;
+const run = simulator ?? runZots;
+const lookupBlock = simulator?.lookupBlock ?? createBlockLookup(config.lightwalletd);
 const zotsConfig: AppConfig = config.simulate ? { ...config, zotsBin: SIMULATED_BIN } : config;
 const version = new ZotsVersionProbe(config.simulate || binaryExists(config.zotsBin) ? zotsConfig.zotsBin : null, run);
 void version.refresh();
@@ -42,8 +46,9 @@ const stamper = createStamper(zotsConfig, run);
 const verifier = createVerifier(zotsConfig, run);
 const app = createApp({
   config,
-  stampJobs: new StampJobs(stamper, queue),
+  stampJobs: new StampJobs(stamper, queue, undefined, createReceiptBlockSetter(lookupBlock)),
   verifier: (proof, viewingKey) => queue.run(() => verifier(proof, viewingKey)),
+  lookupBlock,
   binaryExists,
   zotsVersion: () => version.current(),
   wallet: () => wallet?.current() ?? "not_configured",
@@ -71,6 +76,9 @@ const server = app.listen(config.port, config.host, () => {
   console.info(
     `  zots binary found: ${found} | seed configured: ${config.seedConfigured} | live verify: ${config.liveVerifyEnabled ? "enabled" : "disabled (verification_not_ready)"}`,
   );
+  if (!config.simulate && !config.lightwalletd) {
+    console.warn("  WARNING: ZOTS_LIGHTWALLETD is not an http(s) URL, so block times cannot be verified.");
+  }
   console.info("  Stamp jobs are kept in memory and are lost on restart.");
 });
 server.on("error", (error: NodeJS.ErrnoException) => {

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import type { ApiError, ApiErrorCode, HealthResponse, StampBlocker, VerifyResponse, WalletState } from "../../../shared/src/api.js";
+import { recordAgreesWithChain } from "../../../shared/src/blockCheck.js";
 import { isSha256Hex } from "../../../shared/src/hash.js";
 import { isSimulatedTxid } from "../../../shared/src/network.js";
 import { batchProblem, buildMerkleTree } from "../../../shared/src/merkle.js";
@@ -8,6 +9,7 @@ import { simulatedViewingKey, viewingKeyProblem } from "../../../shared/src/view
 import type { AppConfig } from "../config.js";
 import type { StampBatch, StampJobs } from "../jobs/stampJobs.js";
 import { logEvent } from "../log.js";
+import type { BlockLookup } from "../services/blockLookup.js";
 import { RateLimiter, rateLimitKey } from "../services/rateLimiter.js";
 import type { Verifier } from "../services/verify.js";
 import { isObjectWithExactKeys, isUuid } from "../validation/body.js";
@@ -16,6 +18,8 @@ export interface ApiDeps {
   config: AppConfig;
   stampJobs: StampJobs;
   verifier: Verifier;
+  /** The block a transaction is in, from lightwalletd (or the simulator). Consulted only after zots says valid. */
+  lookupBlock: BlockLookup;
   binaryExists: (path: string | null) => boolean;
   /** Last known `zots --version` (or "simulated"); null when unknown. */
   zotsVersion?: () => string | null;
@@ -278,9 +282,19 @@ export function createApiRouter(deps: ApiDeps): Router {
     } catch {
       outcome = "error" as const;
     }
-    logEvent("verify", "finished", { outcome, mode: viewingKey ? "viewing_key" : "wallet" });
 
     const { network, txid, block_height, block_time } = check.attestation;
+    // zots never checks the recorded height and time, so ask for the transaction's real block.
+    const block = outcome === "valid" ? await deps.lookupBlock(txid).catch(() => ({ state: "unknown" }) as const) : null;
+    logEvent("verify", "finished", { outcome, block: block?.state ?? null, mode: viewingKey ? "viewing_key" : "wallet" });
+
+    if (block?.state === "not_mined") {
+      return answer({
+        status: "pending",
+        message: `The transaction holds this hash, but it is not in a block of the main chain on ${where}, so the stamp has no date yet. If the document was stamped just now, check again in a few minutes.`,
+      });
+    }
+    const onChain = block?.state === "mined" ? { block_height: block.height, block_time: block.time } : null;
     switch (outcome) {
       case "valid":
         return answer({
@@ -291,6 +305,7 @@ export function createApiRouter(deps: ApiDeps): Router {
               ? `zots decrypted the transaction's memo on ${where} with the viewing key you gave and found this hash in it. This server's wallet was not used. It shows that the wallet this key belongs to stamped the file; check that the key really is the issuer's.`
               : `zots found this hash in the transaction's memo on ${where}.`,
           recorded: { network, txid, block_height, block_time },
+          ...(onChain ? { chain: { ...onChain, receiptAgrees: recordAgreesWithChain({ block_height, block_time }, onChain) } } : {}),
         });
       case "not_found":
         return answer({ status: "not_found", message: `The transaction in this proof was not found on ${where}.` });

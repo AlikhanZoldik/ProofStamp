@@ -158,8 +158,11 @@ export function App() {
               </dd>
             </div>
             <div>
-              <dt>Height and time as recorded</dt>
-              <dd>zots writes the block height and its own clock time into the receipt and does not check them later. ProofStamp shows them as recorded.</dd>
+              <dt>The date is the block's</dt>
+              <dd>
+                Every check reads the transaction's block and its time from the Zcash chain, and warns if the receipt says otherwise. A block's
+                own time can be off by up to about two hours.
+              </dd>
             </div>
           </dl>
         </section>

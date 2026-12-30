@@ -94,4 +94,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ PORT: "0" })).toThrow(ConfigError);
     expect(() => loadConfig({ PORT: "abc" })).toThrow(ConfigError);
   });
+
+  it("takes the lightwalletd server zots uses, with the public testnet one as default", () => {
+    expect(loadConfig({}).lightwalletd?.host).toBe("testnet.zec.rocks");
+    expect(loadConfig({ ZOTS_LIGHTWALLETD: "" }).lightwalletd?.host).toBe("testnet.zec.rocks");
+    expect(loadConfig({ ZOTS_LIGHTWALLETD: "http://127.0.0.1:9067" }).lightwalletd?.host).toBe("127.0.0.1:9067");
+    expect(loadConfig({ ZOTS_LIGHTWALLETD: "not a url" }).lightwalletd).toBeNull();
+    expect(loadConfig({ ZOTS_LIGHTWALLETD: "file:///etc/passwd" }).lightwalletd).toBeNull();
+  });
 });
