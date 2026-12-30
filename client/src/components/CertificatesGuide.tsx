@@ -47,7 +47,7 @@ export function CertificatesGuide({ onGo }: { onGo: (tab: "stamp" | "verify") =>
         <ul>
           <li>
             It shows that the issuer's wallet sent a stamp for exactly this file, so the file existed no later than that transaction. The
-            date shown is the one the issuer's server recorded; zots does not check it.
+            date shown is the time of the block that holds the transaction, read from the chain at every check. If the chain cannot be reached, the receipt's own date is shown and marked as not verified.
           </li>
           <li>
             It does not show that the content is true, that the issuer is who it claims to be, or who the graduate is. Trust in the issuer

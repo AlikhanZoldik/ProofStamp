@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { SIMULATED_TXID_PREFIX, type ZcashNetwork } from "../../../shared/src/network.js";
 import { simulatedViewingKey } from "../../../shared/src/viewingKey.js";
+import type { BlockLookup } from "./blockLookup.js";
 import type { ZotsRunResult, ZotsRunner } from "./zotsRunner.js";
 
 /** Placeholder passed as the binary path in simulation mode. Never executed. */
@@ -32,6 +33,8 @@ export interface SimulatorOptions {
 
 interface ChainEntry {
   hash: string;
+  height: number;
+  time: number;
 }
 
 const done = (over: Partial<ZotsRunResult>): ZotsRunResult => ({
@@ -52,7 +55,10 @@ function argAfter(args: string[], flag: string): string | null {
   return i >= 0 && i + 1 < args.length ? args[i + 1]! : null;
 }
 
-export function createSimulatedZots(options: SimulatorOptions): ZotsRunner {
+/** The fake binary, plus the fake chain's answer to "which block is this transaction in?". */
+export type SimulatedZots = ZotsRunner & { lookupBlock: BlockLookup };
+
+export function createSimulatedZots(options: SimulatorOptions): SimulatedZots {
   const now = options.now ?? Date.now;
   const chain = new Map<string, ChainEntry>();
   // A plausible-looking height; it is recorded in the proof only, like zots does.
@@ -72,12 +78,13 @@ export function createSimulatedZots(options: SimulatorOptions): ZotsRunner {
     await sleep(options.stampDelayMs);
 
     height += 1;
-    chain.set(txid, { hash });
+    const time = Math.floor(now() / 1000);
+    chain.set(txid, { hash, height, time });
     const proof = {
       version: 1,
       hash,
       hash_algorithm: "sha256",
-      attestations: [{ network: options.network, txid, block_height: height, block_time: Math.floor(now() / 1000), memo_offset: 0 }],
+      attestations: [{ network: options.network, txid, block_height: height, block_time: time, memo_offset: 0 }],
     };
     await writeFile(output, JSON.stringify(proof, null, 2), { encoding: "utf8", mode: 0o600 });
     return done({ stdout: broadcast + lines(`✓ Confirmed in block ${height}`, `✓ Proof saved: ${output}`) });
@@ -126,10 +133,16 @@ export function createSimulatedZots(options: SimulatorOptions): ZotsRunner {
     return done({ stdout: header + lines("", "✓ VALID TIMESTAMP (verified on-chain)", `  Network: ${options.network}`, `  TXID: ${txid}`) });
   }
 
-  return async (_bin, args, runOptions) => {
+  const lookupBlock: BlockLookup = async (txid) => {
+    const entry = chain.get(txid);
+    return entry ? { state: "mined", height: entry.height, time: entry.time } : { state: "unknown" };
+  };
+
+  const run: ZotsRunner = async (_bin, args, runOptions) => {
     if (args[0] === "stamp") return stamp(args, runOptions.timeoutMs);
     if (args[0] === "verify") return verify(args);
     if (args[0] === "--version") return done({ stdout: `zots ${SIMULATED_VERSION}\n` });
     return done({ exitCode: 2, stderr: "error: simulated zots does not support this command\n" });
   };
+  return Object.assign(run, { lookupBlock });
 }

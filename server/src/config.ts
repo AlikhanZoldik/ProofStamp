@@ -25,6 +25,12 @@ export interface AppConfig {
   zotsBin: string | null;
   seedConfigured: boolean;
   /**
+   * lightwalletd server asked for a transaction's block and time: ZOTS_LIGHTWALLETD, the
+   * one zots uses. Null when it is set to something that is not an http(s) URL; block
+   * times then stay unverified.
+   */
+  lightwalletd: URL | null;
+  /**
    * Gate for on-chain verification. Defaults to false. Enable it only after a real
    * `zots verify` output has been captured, sanitized and covered by a fixture test
    * (CLAUDE.md, verify contract step 7). While it is false, /api/verify answers
@@ -58,6 +64,9 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 /** Default stamps per day from all clients: lower on mainnet, where each one costs real ZEC. */
 const DEFAULT_STAMPS_PER_DAY = { testnet: 48, mainnet: 10 } as const;
+
+/** Public servers used when ZOTS_LIGHTWALLETD is unset. */
+const DEFAULT_LIGHTWALLETD = { testnet: "https://testnet.zec.rocks:443", mainnet: "https://zec.rocks:443" } as const;
 
 export class ConfigError extends Error {}
 
@@ -101,6 +110,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     simulate: env.PROOFSTAMP_SIMULATE === "true",
     zotsBin,
     seedConfigured: typeof env.ZOTS_SEED === "string" && env.ZOTS_SEED.trim().length > 0,
+    lightwalletd: lightwalletdUrl(env.ZOTS_LIGHTWALLETD, network),
     liveVerifyEnabled: env.PROOFSTAMP_ENABLE_LIVE_VERIFY === "true",
     host: env.HOST?.trim() || "127.0.0.1",
     port,
@@ -112,6 +122,16 @@ export function loadConfig(env: Env = process.env): AppConfig {
     verifyRateLimit: { max: perHour(env, "PROOFSTAMP_VERIFY_LIMIT_PER_HOUR", 60), windowMs: HOUR_MS },
     trustProxy: env.PROOFSTAMP_TRUST_PROXY === "true",
   };
+}
+
+/** Never throws and never reports the value: it may hold a private host name. */
+export function lightwalletdUrl(raw: string | undefined, network: ZcashNetwork): URL | null {
+  try {
+    const url = new URL(raw?.trim() || DEFAULT_LIGHTWALLETD[network]);
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A whole number of requests per window; 0 turns the limit off. */

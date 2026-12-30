@@ -69,15 +69,33 @@ export function Verdict({ response, network }: { response: VerifyResponse; netwo
             <dt>Network</dt>
             <dd>Zcash {response.recorded.network}</dd>
             <dt>Block height</dt>
-            <dd className="tabular">{response.recorded.block_height}</dd>
-            <dt>Time</dt>
-            <dd>{formatUnixUtc(response.recorded.block_time)}</dd>
+            <dd className="tabular">{(response.chain ?? response.recorded).block_height}</dd>
+            <dt>{response.chain ? "Block time" : "Time (not verified)"}</dt>
+            <dd>{formatUnixUtc((response.chain ?? response.recorded).block_time)}</dd>
             <dt>Transaction</dt>
             <dd>
               <TxLink network={response.recorded.network ?? network} txid={response.recorded.txid} />
             </dd>
           </dl>
-          <p className="note note-quiet">Block height and time: recorded in proof (not verified by zots).</p>
+          {response.chain && !response.chain.receiptAgrees && (
+            <p className="note note-warn">
+              The receipt gives a different block or date: block {response.recorded.block_height},{" "}
+              {formatUnixUtc(response.recorded.block_time)}. Do not rely on the receipt's date; the block shown above is the one that holds the
+              transaction.
+            </p>
+          )}
+          {response.chain ? (
+            <p className="note note-quiet">
+              {simulated
+                ? "Block height and time come from the simulated chain, not from Zcash."
+                : "Block height and time were read from the Zcash chain (through a lightwalletd server), not from the receipt. The file existed no later than this block."}
+            </p>
+          ) : (
+            <p className="note note-warn">
+              The block could not be looked up just now, so the height and time are only what the receipt says (recorded in proof, not verified).
+              Check again later for the date.
+            </p>
+          )}
           {response.independent && (
             <p className="note note-quiet">Checked with the viewing key you gave, not with this server's wallet.</p>
           )}

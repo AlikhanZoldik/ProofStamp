@@ -75,7 +75,7 @@ Then compare `hash` with the browser-computed hash and return `modified` on mism
 
 Never show "Valid" for `pending`, `cannot_verify`, `error`, or any output that doesn't match the `valid` rule exactly. Exit code 0 on its own never means valid.
 
-**5. Present the result honestly.** For a `valid` result, show `block_height` and `block_time` labelled **"recorded in proof (not verified by zots)"**. The CLI checks only that the transaction exists and that its decrypted memo holds the hash. It does not check that the transaction was mined at that height or at that time, and `block_time` is the stamping server's wall-clock time.
+**5. Present the result honestly.** After zots says `valid`, `server/src/services/blockLookup.ts` asks lightwalletd (`GetTransaction`, then `GetBlock`) for the block the transaction is in. Show that height and time (`chain` in the response), and warn when the receipt differs (`receiptAgrees: false`). A transaction in the mempool or on a fork is `pending`, never `valid`. If the lookup gives no answer, show the receipt's values labelled **not verified**. The stamper writes the same chain values into new receipts (`blockVerified`). The lookup trusts lightwalletd and has been tested only against a synthetic local gRPC server so far; `npm run block-time -- <receipt>` runs it for real. The zots CLI itself checks only that the transaction exists and that its decrypted memo holds the hash. It does not check that the transaction was mined at that height or at that time, and `block_time` is the stamping server's wall-clock time.
 
 **6. Never return raw CLI output.** API responses carry only the status and fields taken from the validated proof. Never include zots stdout or stderr in responses, error messages or the UI. Server logs may record the status and exit code, not the raw output.
 
@@ -132,6 +132,7 @@ ProofStamp scripts (run from the repository root):
 ```powershell
 npm install
 npm test               # Vitest: shared/ and server/ tests
+npm run block-time -- samples/proofstamp-test.txt.zots   # real block and time of a receipt, no zots or seed
 npm run build          # tsc for server + shared, then tsc check and Vite build for the client
 npm run dev:server     # API on 127.0.0.1:8787, loads .env if present
 npm run dev:client     # Vite on :5173, proxies /api to the server

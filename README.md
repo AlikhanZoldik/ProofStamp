@@ -60,12 +60,12 @@ The real version of step 2, on the issuer's testnet server, is the screenshot be
 
 - **Testnet only.** zots supports only testnet; ProofStamp refuses to start on mainnet outside demo mode.
 - **You trust the issuer's key or server.** A check needs the issuer's server or its viewing key; a Valid result shows that *that* wallet stamped the file. zots also trusts the lightwalletd server it asks.
-- **No exact time.** Block height and time are written by the stamping server and not verified by zots; they are shown as *recorded in proof*.
+- **Time as good as the block.** The date shown is that of the block holding the transaction, read from the chain at every check; if lightwalletd does not answer, the receipt's own date is shown, labelled *not verified*. A miner sets a block's timestamp, and it can be off by up to about two hours; ProofStamp trusts the lightwalletd server for it.
 - **Existence, not truth.** A receipt shows the file existed unchanged by the stamp, not that its content is true or who wrote it.
 
 ![The check page on Zcash testnet with zots 0.2.0: the sample file and its receipt read "Valid", with block height 4762440, the transaction ID and a QR code to share the check](docs/screenshot-real-valid.png)
 
-*A real check, not demo mode: `samples/proofstamp-test.txt` with its receipt, checked on-chain by zots 0.2.0 on the issuer's server (Zcash testnet, 2026-12-19). Block height and time are shown as recorded in the receipt.*
+*A real check, not demo mode: `samples/proofstamp-test.txt` with its receipt, checked on-chain by zots 0.2.0 on the issuer's server (Zcash testnet, 2026-12-19). The screenshot predates the block check: height and time are now read from the chain ([Block time](#block-time-from-the-chain)).*
 
 ---
 
@@ -251,6 +251,7 @@ sequenceDiagram
     Z->>C: shielded self-send, memo = magic + hash
     Z-->>S: TXID printed, then .zots proof once the chain tip advances
     S->>S: strict validation of the proof
+    S->>C: which block is the transaction in, and its time?
     B->>S: GET /api/stamp/:id (polling)
     S-->>B: validated .zots receipt (download)
 
@@ -262,7 +263,8 @@ sequenceDiagram
         B->>S: POST /api/verify { proof, fileHash }
         S->>Z: zots verify TEMP_COPY (validated fields only)
         Z->>C: fetch tx via lightwalletd, decrypt memo, compare hash
-        S-->>B: status only (valid / not_found / ...)
+        S->>C: which block is the transaction in, and its time?
+        S-->>B: status, and the block for valid (valid / not_found / ...)
     end
 ```
 
@@ -284,6 +286,20 @@ A receipt is a small JSON file:
     { "network": "testnet", "txid": "<64-hex>", "block_height": 3000000, "block_time": 1766138400, "memo_offset": 0 }
   ]
 }
+```
+
+### Block time from the chain
+
+zots writes the chain tip and the stamping server's clock into a receipt, and `zots verify` checks neither. ProofStamp therefore asks the chain itself ([`blockLookup.ts`](server/src/services/blockLookup.ts)), over lightwalletd's gRPC protocol and without zots, a wallet or a key:
+
+1. `GetTransaction` gives the height at which the transaction is mined; `GetBlock` gives that block's own timestamp.
+2. **When stamping**, the receipt gets that height and time instead of the ones zots wrote.
+3. **When checking**, they are read again, and the result shows the chain's values. A receipt that names another block, or a time more than two hours away, gets a warning. A transaction that is not in a main-chain block reads *Pending*, never *Valid*. If lightwalletd does not answer, the height and time are labelled *not verified*.
+
+Anyone can compare a receipt's block and time with the chain, with no wallet, seed, key or zots. This does not check that the transaction holds the file's fingerprint; that needs a full check:
+
+```bash
+npm run block-time -- samples/proofstamp-test.txt.zots
 ```
 
 ### Check links and QR codes
@@ -401,9 +417,9 @@ On-chain checking is **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`);
 **What it does not show**
 
 - **That the content is true**, or who wrote it. A timestamp proves existence and integrity, not authorship or truth.
-- **The exact time.** zots (0.1.1 and our 0.2.0 port alike) waits until the chain tip advances, then writes that height and the stamping server's wall-clock time into the receipt. `zots verify` does not check either value later, so the UI labels them *"recorded in proof (not verified by zots)"*. The transaction exists; its block and time are as the issuer recorded them.
+- **The exact minute.** The date shown is the block's own timestamp, [read from the chain](#block-time-from-the-chain). Miners set it, and it can be off by up to about two hours. The file may of course be older than its stamp.
 - **That the key or server is really the issuer's.** A check decrypts the memo with the stamping wallet's keys: on the issuer's server (its seed), or anywhere with the issuer's viewing key. A Valid result shows that the wallet behind that key or server stamped the file. Which wallet belongs to the university comes from where the key or server address was published.
-- **That lightwalletd told the truth.** zots fetches the transaction from a lightwalletd server and does not check it against block headers. A dishonest lightwalletd could serve a made-up transaction; the block explorer is a second, independent source that it exists.
+- **That lightwalletd told the truth.** zots fetches the transaction, and ProofStamp its block and time, from a lightwalletd server; neither checks block headers or proof of work. A dishonest lightwalletd could serve a made-up transaction or time; the block explorer is a second, independent source that it exists.
 - **That the issuer is legitimate.** A fake university can run its own server. Trust comes from where the server's address was published.
 - **That a certificate is still in force.** Revocation needs a separate list kept by the issuer.
 
@@ -415,6 +431,7 @@ On-chain checking is **off by default** (`PROOFSTAMP_ENABLE_LIVE_VERIFY=false`);
 | Seed or key leakage | `ZOTS_SEED` goes only to the zots child process. It is never logged, returned or put in errors; `/api/health` reports only whether it is set |
 | Command injection | `execFile` with an argument array, no shell. Inputs are validated before anything is spawned, and all file paths are generated by the server |
 | Forged or malformed receipts | Strict schema (exact keys, version 1, SHA-256, configured network, hex ids, integer ranges, exactly one attestation). Only a freshly serialized copy of the validated fields reaches zots |
+| Backdated receipts | The height and time in a receipt are never presented as fact: every check reads the transaction's real block from the chain, shows that, and warns when the receipt differs |
 | Misreading zots output | zots prints text and exits 0 on several failures. Results are classified against exact lines, and anything unexpected is `error`. *Valid* is never inferred from an exit code |
 | Wallet draining and abuse | Per-IP limits (6 stamps and 60 on-chain checks per hour by default, IPv6 per /64), a daily cap on stamps from all clients together (48 on testnet, 10 on mainnet by default), at most 3 stamps queued or running (one runs at a time), 409 for a hash already being stamped. The server binds to `127.0.0.1` and warns at startup when `HOST` makes it reachable from elsewhere |
 | Wrong network | Testnet only. zots supports only testnet, so `ZOTS_NETWORK=mainnet` stops the server (it is allowed only with the fake zots of demo mode, plus `PROOFSTAMP_ALLOW_MAINNET=true`); any other value stops it too |
@@ -432,7 +449,7 @@ In short; the details follow in the next section and in the [threat model](#thre
 - **Checking needs the issuer's key or server.** The memo is encrypted to the stamping wallet. With the issuer's viewing key anyone can check (any ProofStamp server, or `zots verify --ufvk`); without it, only the issuer's server can. You trust that the key is the issuer's, and the lightwalletd server zots asks. Without either, a block explorer still shows that the transaction exists, but not what its memo holds.
 - **A published viewing key opens the whole wallet to reading.** It reveals every memo (every fingerprint stamped with that wallet), amounts and balance, though it cannot spend. Use a wallet only for stamping, and decide deliberately whom to give its key.
 - **The viewing-key check is our addition to zots.** `zots verify --ufvk` and `zots wallet ufvk` are in our fork, not upstream, and were tested on testnet (valid, unknown txid, another wallet's key, wrong hash).
-- **Block height and time are recorded, not proven.** zots writes the height after the chain tip advances and the stamping server's wall-clock time; `zots verify` checks neither. The UI labels them *"recorded in proof (not verified by zots)"*.
+- **Block time comes from one lightwalletd server.** ProofStamp checks height and time against the chain, but trusts that server for the answer. The zots CLI on its own still prints the unchecked values from the receipt.
 - **A fingerprint hides the document, not a guess at it.** Anyone holding a receipt can hash a candidate file and compare. For short or predictable documents (a form with a few fields), share receipts only with people who should check them.
 - **Not OpenTimestamps-compatible.** `.zots` is zOpenTimestamps's own format; OpenTimestamps tools cannot read it.
 - **Partly tested.** Three real testnet stamps from one wallet: two single stamps and one batch of 4 files.
@@ -468,7 +485,7 @@ All settings come from environment variables; `.env.example` lists them with saf
 | `ZOTS_SEED` | none | Wallet seed, read by zots. **Secret:** never commit, log or share it |
 | `ZOTS_NETWORK` | `testnet` | `testnet`. `mainnet` stops the server unless `PROOFSTAMP_SIMULATE=true` (zots supports only testnet). Anything else stops it too |
 | `PROOFSTAMP_ALLOW_MAINNET` | `false` | Must be `true` for `ZOTS_NETWORK=mainnet`, which only demo mode accepts |
-| `ZOTS_LIGHTWALLETD`, `ZOTS_BIRTHDAY_HEIGHT`, `ZOTS_DATA_DIR` | zots defaults | Passed through to zots |
+| `ZOTS_LIGHTWALLETD`, `ZOTS_BIRTHDAY_HEIGHT`, `ZOTS_DATA_DIR` | zots defaults | Passed through to zots. ProofStamp also asks `ZOTS_LIGHTWALLETD` for block times (`https://testnet.zec.rocks:443` when unset) |
 | `PROOFSTAMP_SIMULATE` | `false` | `true` runs the fake zots ([demo mode](#2-demo-mode-no-wallet-needed)) |
 | `PROOFSTAMP_ENABLE_LIVE_VERIFY` | `false` | `true` turns on on-chain checking, only after the real-output fixture exists |
 | `PROOFSTAMP_STAMP_LIMIT_PER_HOUR` | `6` | Stamps per client IP per hour; `0` turns the limit off |
@@ -484,16 +501,16 @@ All settings come from environment variables; `.env.example` lists them with saf
 | `GET /api/health` | none | `{ status, network, simulated, zotsVersion, zotsBinaryFound, seedConfigured, stampReady, wallet, stampBlocker, liveVerifyEnabled, independentCheckReady, simulatedViewingKey? }`. `wallet` is the last wallet check as a state code; `stampBlocker` is `{ code, message }` explaining why `stampReady` is false. No paths, balances or secret values. `liveVerifyEnabled` reports the real-output gate only; in demo mode checks run on the fake zots even while it is `false` |
 | `POST /api/stamp` | `{ "hash": "<64 lowercase hex>" }` | `202 { jobId, status }` |
 | `POST /api/stamp/batch` | `{ "hashes": ["<64 lowercase hex>", …] }` (2 to 64, distinct) | `202 { jobId, status, batchSize }` |
-| `GET /api/stamp/:id` | none | `{ jobId, status, proof?, error?, errorCode?, txid?, batchSize?, receipts? }`; `receipts` holds one batch receipt per file, in request order |
-| `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>", "viewingKey"?: "uviewtest1…" }`; `proof` is a `.zots` proof or a batch receipt; with `viewingKey`, zots decrypts with that key instead of this server's wallet (no seed needed) | `{ status, message, recorded?, errors?, batch?, independent? }` |
+| `GET /api/stamp/:id` | none | `{ jobId, status, proof?, blockVerified?, error?, errorCode?, txid?, batchSize?, receipts? }`; `receipts` holds one batch receipt per file, in request order |
+| `POST /api/verify` | `{ "proof": { … }, "fileHash": "<64 lowercase hex>", "viewingKey"?: "uviewtest1…" }`; `proof` is a `.zots` proof or a batch receipt; with `viewingKey`, zots decrypts with that key instead of this server's wallet (no seed needed) | `{ status, message, recorded?, chain?, errors?, batch?, independent? }` |
 
 - **Stamp job statuses:** `pending`, `running`, `succeeded` (with `proof`), `failed`, and `incomplete`. An incomplete job has a `txid`: a transaction was probably sent, but there is no receipt. `errorCode` is one of `timeout`, `zots_failed`, `bad_proof`, `funds_not_shielded` (the wallet's funds are transparent; nothing was sent), `insufficient_funds` (nothing was sent) or `server_error`.
 - **Verify statuses:**
-  - `valid`, with `recorded` (network, txid, height and time as recorded in the proof);
+  - `valid`, with `recorded` (network, txid, height and time as the receipt states them) and `chain` (`block_height`, `block_time`, `receiptAgrees`: the real block; absent when lightwalletd did not answer);
   - `modified`;
   - `not_found`;
   - `cannot_verify` (the receipt comes from another issuer's wallet, or the viewing key given is not the stamping wallet's);
-  - `pending`;
+  - `pending` (no attestation, or the transaction is not in a main-chain block);
   - `verification_not_ready` (the gate is off);
   - `invalid_proof` (HTTP 400);
   - `error`.
@@ -527,7 +544,8 @@ server/src/
   log.ts           the redacting logger
   routes/api.ts    the endpoints, rate limits, error codes
   jobs/            in-memory stamp jobs, one-at-a-time zots queue
-  services/        zotsRunner (execFile), stamp, verify, verifyOutput (classification),
+  services/        zotsRunner (execFile), stamp, verify, blockLookup and receiptBlock (block height and time),
+                   verifyOutput (classification),
                    simulatedZots (demo mode), zotsVersion, walletProbe, rateLimiter
 client/src/
   components/      three-step stamp flow (single or batch), check page and verdict,
@@ -537,7 +555,7 @@ samples/           the file and real receipt of the CLI testnet stamp, and an ed
 docs/              screenshots
 ```
 
-Stack: Node.js, TypeScript, Express 5, React 19, Vite and Vitest. No database and no external services beyond the lightwalletd server zots uses.
+Stack: Node.js, TypeScript, Express 5, React 19, Vite and Vitest. No database and no external services beyond a lightwalletd server, used by zots and for block times.
 
 ```bash
 npm test         # Vitest: validation, output classification, stamp and timeout handling,
@@ -545,7 +563,7 @@ npm test         # Vitest: validation, output classification, stamp and timeout 
 npm run build    # type-checks server and client, builds the UI
 ```
 
-The tests never run the real zots. Most `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such (including the wallet-funds errors). The exceptions are `realVerifyOutput.testnet.json` and `realVerifyOutputUfvk.testnet.json`: real, sanitized `zots verify` output of zots 0.2.0 from testnet (with the wallet's seed, and with only its viewing key), with the real receipt in `realProof.testnet.json`. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
+The tests never run the real zots or contact lightwalletd; the block lookup is tested against a local gRPC server with synthetic answers. Most `zots verify` and `zots stamp` output fixtures are **synthetic**, written from the zots source and labelled as such (including the wallet-funds errors). The exceptions are `realVerifyOutput.testnet.json` and `realVerifyOutputUfvk.testnet.json`: real, sanitized `zots verify` output of zots 0.2.0 from testnet (with the wallet's seed, and with only its viewing key), with the real receipt in `realProof.testnet.json`. On the development machine (Windows), Vitest 5.1.2 several times failed every suite at startup ("failed to find the current suite") before any test ran; a rerun passed each time. The cause is unknown.
 
 ## What was written with AI
 
